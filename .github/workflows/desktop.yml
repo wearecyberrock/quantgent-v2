@@ -1,13 +1,19 @@
 name: desktop
-# Builds the desktop installers on each system (Windows needs Windows for its installer, Mac needs a Mac).
-# Run it from the Actions tab, or push a tag like v2.0.1 to attach the installers to a release.
+# Builds the Quantgent desktop app on Windows, Mac and Linux and publishes a GitHub release.
+# Publish a release: put the version tag in the RELEASE file (for example v2.0.1) and push to main.
+# Also runs from the Actions tab (Run workflow) and on a pushed v* tag.
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+    paths: [RELEASE]
     tags: ['v*']
+permissions:
+  contents: write
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -22,23 +28,42 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - run: npm test
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm test
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
           name: quantgent-${{ matrix.os }}
+          if-no-files-found: error
           path: |
             dist/*.exe
             dist/*.dmg
             dist/*.zip
             dist/*.AppImage
-      - if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"; else echo "tag=$(tr -d '[:space:]' < RELEASE)" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/*.exe
-            dist/*.dmg
-            dist/*.zip
-            dist/*.AppImage
+          tag_name: ${{ steps.tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Quantgent ${{ steps.tag.outputs.tag }}
+          prerelease: true
+          body: |
+            Quantgent desktop app.
+            - Windows: the Setup .exe (installer), the portable .exe, or the -win.zip (unzip, run Quantgent.exe). Not code-signed: Windows may warn (More info -> Run anyway).
+            - Mac: the .dmg for Apple silicon (arm64) or Intel (x64). Not notarized: right-click the app -> Open the first time.
+            - Linux: the .AppImage (chmod +x).
+            Starts on demo/paper. See the README for setup. No result is guaranteed.
+          files: out/*
