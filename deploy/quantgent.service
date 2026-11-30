@@ -1,0 +1,25 @@
+# /etc/systemd/system/quantgent.service
+# Runs Quantgent as its own service, separate from Assimilis. Create the user first:
+#   useradd --system --create-home --home-dir /var/lib/quantgent quantgent
+# Put keys in /etc/quantgent/env (chmod 600, owned by root; systemd reads it as root):
+#   ALPACA_KEY_ID=...  DERIV_TOKEN=...  QUANTGENT_ARM_SECRET=<long random string>
+[Unit]
+Description=Quantgent V2 trading engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=quantgent
+WorkingDirectory=/opt/quantgent-v2
+Environment=QUANTGENT_HOME=/var/lib/quantgent
+EnvironmentFile=/etc/quantgent/env
+ExecStart=/usr/bin/node /opt/quantgent-v2/bin/quantgent.js run --host 127.0.0.1 --port 8799
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/quantgent
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

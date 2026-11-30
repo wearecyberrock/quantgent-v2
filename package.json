@@ -1,0 +1,19 @@
+{
+  "name": "quantgent-v2",
+  "version": "2.0.0",
+  "description": "Quantgent V2: a risk-gated trading engine for Deriv, US markets and the Jamaica Stock Exchange, with an MCP server so any agent can run it.",
+  "type": "module",
+  "bin": { "quantgent": "bin/quantgent.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "start": "node bin/quantgent.js run",
+    "mcp": "node bin/quantgent.js mcp"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "https-proxy-agent": "^7.0.6",
+    "ws": "^8.18.0",
+    "zod": "^3.23.8"
+  }
+}
