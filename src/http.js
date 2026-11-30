@@ -6,6 +6,20 @@ import { writeAtomic } from './util.js';
 import { createArm, disarm } from './arm.js';
 import { currentSignal } from './signals.js';
 import { sp500Report } from './backtest/monthly.js';
+import { buildChart } from './chart/pipeline.js';
+import { aiRead } from './chart/ai.js';
+
+const LWC = fs.readFileSync(new URL('../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js', import.meta.url), 'utf8');
+
+/** Bot activity for one market as chart markers. */
+function tradeMarks(store, symbol) {
+  const kinds = new Set(['order', 'deriv-buy', 'deriv-settled', 'stop-hit', 'ticket-filled']);
+  return store.tail(2000).filter((e) => e.symbol === symbol && kinds.has(e.type)).map((e) => ({
+    time: Math.floor(Date.parse(e.t) / 1000), kind: e.type, live: !!e.live,
+    side: e.type === 'deriv-buy' ? (e.contract === 'MULTDOWN' ? 'sell' : 'buy') : e.side || null,
+    text: e.type === 'deriv-settled' ? `${e.profit >= 0 ? '+' : ''}${e.profit}` : e.type === 'deriv-buy' ? `stake ${e.stake}` : `${e.side || ''} ${e.qty || ''}`.trim(),
+  }));
+}
 
 /**
  * Local control API and a small status page. Two bearer tokens:
@@ -37,6 +51,7 @@ export function createServer(sup, { agentToken = loadToken('agent'), adminToken 
     let g;
     try {
       const url = new URL(req.url, 'http://x'), p = url.pathname, m = req.method;
+      if (m === 'GET' && p === '/vendor/lightweight-charts.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400' }); return res.end(LWC); }
       if (m === 'GET' && (p === '/' || p === '/index.html')) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self' 'unsafe-inline'", 'cache-control': 'no-store' }); return res.end(PAGE); }
       if (!p.startsWith('/api/')) return send(res, 404, { error: 'not found' });
       const bearer = (req.headers.authorization || '').replace(/^Bearer /, '');
@@ -45,6 +60,15 @@ export function createServer(sup, { agentToken = loadToken('agent'), adminToken 
       if (m === 'GET' && p === '/api/status') return send(res, 200, { areas: sup.status(), admin: isAdmin });
       if (m === 'GET' && p === '/api/areas') return send(res, 200, { areas: Object.values(sup.areas).map((a) => ({ id: a.id, label: a.label, kind: a.kind, broker: a.broker || 'deriv', strategy: a.strategy, currency: a.currency, symbols: a.symbols || null, bots: a.bots || null, why: a.why || '', enabled: a.enabled })) });
       if (m === 'GET' && (g = /^\/api\/signal\/([a-z_]+)$/.exec(p))) return send(res, 200, await currentSignal(sup.areas, g[1], url.searchParams.get('symbol') || undefined));
+      if (m === 'GET' && (g = /^\/api\/chart\/([a-z_]+)$/.exec(p))) {
+        const c = await buildChart(sup.areas, g[1], { symbol: url.searchParams.get('symbol') || undefined, tf: url.searchParams.get('tf') || undefined });
+        return send(res, 200, { ...c, trades: tradeMarks(sup.store, c.symbol) });
+      }
+      if (m === 'POST' && (g = /^\/api\/chart\/([a-z_]+)\/ai$/.exec(p))) {
+        const b = await body(req);
+        const c = await buildChart(sup.areas, g[1], { symbol: b.symbol || undefined, tf: b.tf || undefined });
+        return send(res, 200, await aiRead(c, { force: !!b.force }));
+      }
       if (m === 'GET' && p === '/api/research/us_market') { if (!spxCache || Date.now() - spxCache.at > 86400_000) spxCache = { at: Date.now(), r: await sp500Report() }; return send(res, 200, spxCache.r); }
       if (m === 'GET' && p === '/api/audit') return send(res, 200, { events: sup.store.tail(Math.min(Number(url.searchParams.get('limit')) || 50, 500)) });
       if (m === 'GET' && p === '/api/tickets') return send(res, 200, { tickets: sup.tickets() });

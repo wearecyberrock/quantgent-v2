@@ -124,7 +124,7 @@ export class DerivTrader {
       intentOpen = true;
       this.allowedBuy = prop.id;
       this.status = { ...this.status, state: 'in-trade', type: sig.type, stake: prop.ask, multiplier: order.multiplier, stopLoss: order.stopLoss, takeProfit: order.takeProfit ?? null, reason: sig.reason };
-      this.store.audit('deriv-buy', { bot: this.name, type: sig.type, stake: prop.ask, multiplier: order.multiplier ?? null, stopLoss: order.stopLoss ?? null, takeProfit: order.takeProfit ?? null, live: this.gate.live, reason: sig.reason });
+      this.store.audit('deriv-buy', { bot: this.name, symbol: cfg.symbol, contract: sig.type, stake: prop.ask, multiplier: order.multiplier ?? null, stopLoss: order.stopLoss ?? null, takeProfit: order.takeProfit ?? null, live: this.gate.live, reason: sig.reason });
       const hold = (sig.holdBars || 24) * cfg.granularity * 1000;
       const res = await this.client.buyAndSettle({ proposalId: prop.id, maxPrice: prop.ask }, { sellAfterMs: this.mode === 'multiplier' ? hold : null });
       this.allowedBuy = null;
@@ -132,7 +132,7 @@ export class DerivTrader {
       intentOpen = false;
       this.gate.risk.record(round2(res.profit));
       this.gate.persist();
-      this.store.audit('deriv-settled', { bot: this.name, contractId: res.contractId, profit: res.profit, live: this.gate.live });
+      this.store.audit('deriv-settled', { bot: this.name, symbol: cfg.symbol, contractId: res.contractId, profit: res.profit, live: this.gate.live });
       this.status = { ...this.status, state: 'watching', lastResult: res.profit };
     } catch (e) {
       this.allowedBuy = null;

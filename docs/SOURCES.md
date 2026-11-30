@@ -25,3 +25,11 @@ Not taken: the V1 UI, the 170-pattern confluence engine, the XML bot runner, the
 - `src/strategies/intraday.js`: textbook Donchian breakout, EMA cross and RSI(2) pullback (standard settings, own code).
 - `src/backtest/derivlab.js`: research lab using Deriv's public API (contracts_for for multiplier ranges, a live
   proposal for the real commission, ticks_history for candles).
+
+## Chart and patterns
+- `src/patterns/detectors/*`, `src/patterns/patternEvidence.js`, `src/patterns/robustStats.js`: copied from Quantgent V1
+  (`modules/quantgent/patterns/`, same release as above). Only change: the event study also records the time of each
+  occurrence (`times`, `bars`) so the website can draw a pattern's history.
+- Charts: TradingView Lightweight Charts 5 (Apache-2.0, npm `lightweight-charts`), served from `node_modules`; the
+  attribution link to TradingView is kept on the page as its licence asks.
+- AI layer: Anthropic SDK (`@anthropic-ai/sdk`, MIT), Claude Opus 5.5 with structured JSON output.

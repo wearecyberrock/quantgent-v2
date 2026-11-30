@@ -75,7 +75,7 @@ test('HTTP: the status page loads without a token and sets a restrictive CSP', a
   const r = await fetch(s.url + '/');
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-security-policy'), /default-src 'self'/);
-  assert.match(await r.text(), /Kill all/);
+  assert.match(await r.text(), /Stop all new trades/);
   s.close();
 });
 
@@ -130,5 +130,14 @@ test('MCP over a running server: start and stop go through the HTTP API', async 
   assert.equal(s.sup.statusOf('jse').running, true);
   await c.callTool({ name: 'stop_area', arguments: { area: 'jse' } });
   assert.equal(s.sup.statusOf('jse').running, false);
+  s.close();
+});
+
+test('HTTP: the chart library is served locally and the chart API needs a token', async () => {
+  const s = await boot();
+  const lib = await fetch(s.url + '/vendor/lightweight-charts.js');
+  assert.equal(lib.status, 200);
+  assert.match(await lib.text(), /LightweightCharts/);
+  assert.equal((await fetch(s.url + '/api/chart/deriv')).status, 401);
   s.close();
 });

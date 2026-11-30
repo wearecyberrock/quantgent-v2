@@ -11,6 +11,27 @@ A trading bot with a web dashboard and four modes:
 
 It runs on your computer or your VPS, has an MCP server so your agents can run it, and starts on demo/paper.
 
+## The chart
+
+Every mode opens on a TradingView chart of its market, marked up the way a trader marks a chart:
+
+- **Zones**: green demand/support boxes under price, red supply/resistance boxes above it.
+- **Lines**: trendlines, wedges, triangles and harmonic legs, and key levels.
+- **Patterns**: 171 detectors ported from Quantgent V1 (harmonics, classical, candlesticks, smart-money concepts,
+  support/resistance, Elliott/Wyckoff, indicator and volume patterns). They never look ahead.
+- **History**: every pattern on the chart shows its own record on that market: how many times it appeared before
+  and how often price then moved its way within 6 candles. Click a pattern to see each past time on the chart
+  (green dot = it worked, grey = it didn't). This is the honest answer to "do patterns work?": you see it per pattern,
+  per market, instead of trusting anyone's claim.
+- **AI**: "Ask AI to read and draw this chart" sends Claude the raw candles, the swing points, every detected pattern
+  and each one's record; Claude writes a short read and a plan and draws its own zones, trendlines, levels and notes
+  (marked ✦). Every drawing is checked against the real price and time range before it is shown. Needs
+  `ANTHROPIC_API_KEY` in `~/.quantgent/.env` (model: Claude Opus 5.5; a declined request is retried once on Opus 4.8).
+- **Trades**: the bot's own entries and results.
+
+On gold over the last year: 9,612 past pattern occurrences, and none passed a strict test on unseen data yet. Use the
+drawings as a map for your own decisions; the bot's trading rules are separate (below).
+
 ## What to expect (read this)
 
 - **US Market is the one with real long-run evidence.** Over 145 years of S&P 500 data, the bot's rule made about
@@ -118,7 +139,7 @@ so for US modes a computer you can log in from is easiest.
 
 ## Tested
 
-66 automated tests: every mode's order flow against fake brokers (Deriv, IBKR including its "are you sure?"
+74 automated tests: every mode's order flow against fake brokers (Deriv, IBKR including its "are you sure?"
 confirmations, Alpaca, JSE tickets), sizing, demo/real mismatch refusal, kill switch, crash recovery, the API, the
 MCP server. Live: Deriv's public data, market list, real fees and the research; the S&P 500 history test; the
 dashboard opened in Chromium (desktop and phone). **Not run with real accounts**: your Deriv token, IBKR login and JSE
