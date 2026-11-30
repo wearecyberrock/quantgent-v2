@@ -29,6 +29,10 @@ test('HTTP: rejects missing and wrong tokens, serves status with the right one',
   const ok = await s.call('/api/status');
   assert.equal(ok.status, 200);
   const j = await ok.json();
+  assert.equal(j.admin, false);
+  const areas = await (await s.call('/api/areas')).json();
+  assert.deepEqual(areas.areas.map((a) => a.id), ['deriv', 'us_market', 'us_stock', 'jse']);
+  assert.ok(areas.areas.every((a) => a.why.length > 40), 'every mode explains why it was chosen');
   assert.equal(j.areas.length, 4);
   assert.ok(j.areas.every((a) => a.mode === 'paper'));
   s.close();
@@ -46,9 +50,21 @@ test('HTTP: the agent token can kill but cannot clear a kill switch; the admin t
   s.close();
 });
 
-test('HTTP: there is no route that arms real money, and a huge body is refused', async () => {
+test('HTTP: only the admin token can switch to real money; the agent token cannot', async () => {
   const s = await boot();
-  for (const p of ['/api/arm', '/api/areas/us_market/arm', '/api/live']) assert.equal((await s.call(p, { method: 'POST', body: { hours: 1 }, token: loadToken('admin') })).status, 404, p);
+  assert.equal((await s.call('/api/live', { method: 'POST', body: { area: 'jse', on: true } })).status, 403);
+  assert.equal(s.sup.statusOf('jse').mode, 'paper');
+  const ok = await s.call('/api/live', { method: 'POST', body: { area: 'jse', on: true }, token: loadToken('admin') });
+  assert.equal(ok.status, 200);
+  assert.equal(s.sup.statusOf('jse').mode, 'live');
+  await s.call('/api/live', { method: 'POST', body: { area: 'jse', on: false }, token: loadToken('admin') });
+  assert.equal(s.sup.statusOf('jse').mode, 'paper');
+  for (const p of ['/api/arm', '/api/areas/us_market/arm']) assert.equal((await s.call(p, { method: 'POST', body: {}, token: loadToken('admin') })).status, 404, p);
+  s.close();
+});
+
+test('HTTP: a huge body is refused', async () => {
+  const s = await boot();
   const big = await s.call('/api/kill', { method: 'POST', body: { reason: 'x'.repeat(70000) } });
   assert.equal(big.status, 413);
   s.close();
@@ -59,7 +75,7 @@ test('HTTP: the status page loads without a token and sets a restrictive CSP', a
   const r = await fetch(s.url + '/');
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-security-policy'), /default-src 'self'/);
-  assert.match(await r.text(), /KILL ALL/);
+  assert.match(await r.text(), /Kill all/);
   s.close();
 });
 

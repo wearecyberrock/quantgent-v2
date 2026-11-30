@@ -15,7 +15,8 @@ const NOW = Date.parse('2026-03-04T15:00:00Z'); // Wed 10:00 New York, 09:00 Jam
 const env = { ALPACA_KEY_ID: 'PKTEST', ALPACA_SECRET: 'secret', ALPACA_LIVE_KEY_ID: 'AKLIVE', ALPACA_LIVE_SECRET: 'livesecret' };
 const up = () => barsEndingAt('2026-03-03', 320, { drift: 0.002, start: 400 });
 const down = () => barsEndingAt('2026-03-03', 320, { drift: -0.002, start: 600 });
-const fresh = () => { tmpHome(); return loadAreas(); };
+const ALPACA = { areas: { us_market: { broker: 'alpaca', strategy: 'daily_trend', symbols: ['SPY', 'QQQ'], maxOrderNotional: 1000, riskPct: 1, maxPositionPct: 40, decideAfter: '09:45' } } };
+const fresh = () => { tmpHome(); return loadAreas(ALPACA); };
 const sup = (alpaca, areas = fresh()) => new Supervisor({ areas, store: new Store(), env, fetch: alpaca.fetch, clock: () => NOW });
 const posts = (a) => a.calls.filter((c) => c.method === 'POST' && c.path === '/v2/orders');
 

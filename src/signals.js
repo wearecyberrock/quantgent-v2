@@ -1,4 +1,7 @@
 import { AlpacaBroker } from './brokers/alpaca.js';
+import { IbkrBroker } from './brokers/ibkr.js';
+import { monthlyDecision } from './strategies/monthly.js';
+import { backtestMonthlyBars, sp500Report } from './backtest/monthly.js';
 import { DerivClient } from './brokers/deriv.js';
 import { JseData } from './data/jse.js';
 import { readBarsCsv } from './data/csv.js';
@@ -12,6 +15,7 @@ import { backtestTicks } from './backtest/ticks.js';
 /** Market data for an equity area. Read-only: always the paper keys, never the live ones. */
 export function makeData(cfg, { env = process.env, fetch: f = globalThis.fetch } = {}) {
   if (cfg.broker === 'jse') return new JseData({ fetch: f });
+  if (cfg.broker === 'ibkr') return new IbkrBroker({ baseUrl: env.IBKR_GATEWAY_URL });
   return new AlpacaBroker({ keyId: env.ALPACA_KEY_ID, secret: env.ALPACA_SECRET, live: false, fetch: f });
 }
 
@@ -50,7 +54,13 @@ export async function currentSignal(areas, areaId, symbol, deps = {}) {
   }
   const sym = symbol || cfg.symbols[0];
   const p = { ...DEFAULT_TREND, ...cfg.params };
-  const bars = (await makeData(cfg, deps).dailyBars(sym, { limit: p.slow + 80 }));
+  const monthly = cfg.strategy === 'monthly_trend';
+  const bars = (await makeData(cfg, deps).dailyBars(sym, { limit: monthly ? 23 * ((p.months || 10) + 3) : p.slow + 80 }));
+  if (monthly) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timeZone }).format(new Date());
+    const d = monthlyDecision(bars, false, p, today);
+    return { area: areaId, symbol: sym, strategy: '10-month trend', asOf: bars.at(-1)?.date, decision: d.action === 'enter' ? 'hold (be invested)' : 'cash', ready: d.ready, reason: d.reason, monthEndClose: d.close, tenMonthAverage: d.average };
+  }
   const d = trendDecision(bars, false, p);
   return { area: areaId, symbol: sym, strategy: 'daily trend filter', asOf: bars.at(-1)?.date, decision: d.action, ready: d.ready, reason: d.reason, close: d.close, slowAverage: d.slow, fastAverage: d.fast, atr: d.atr, stopDistance: d.stopDistance };
 }
@@ -65,7 +75,12 @@ export async function runBacktest(areas, areaId, { symbol, csv, years = 8, param
     const symbols = symbol ? [symbol] : [...new Set(bots.map((b) => b.symbol))];
     return { area: areaId, ...(await research({ symbols, strategies: [...new Set(bots.map((b) => b.strategy))] })) };
   }
+  if (cfg.strategy === 'monthly_trend' && !csv && !symbol && areaId === 'us_market') return { area: areaId, ...(await sp500Report(deps.fetch)) };
   const sym = symbol || cfg.symbols[0];
+  if (cfg.strategy === 'monthly_trend') {
+    const mb = csv ? readBarsCsv(csv) : await makeData(cfg, deps).dailyBars(sym, { limit: Math.round(years * 252) });
+    return { area: areaId, symbol: sym, source: csv ? `csv:${csv}` : cfg.broker, bars: mb.length, result: backtestMonthlyBars(mb, { months: cfg.params?.months || 10 }) };
+  }
   const bars = csv ? readBarsCsv(csv) : await makeData(cfg, deps).dailyBars(sym, { limit: Math.round(years * 252) });
   return { area: areaId, symbol: sym, source: csv ? `csv:${csv}` : cfg.broker, bars: bars.length, result: backtestTrend(bars, { riskPct: cfg.riskPct, maxPositionPct: cfg.maxPositionPct, params: { ...cfg.params, ...params } }) };
 }

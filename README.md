@@ -1,129 +1,128 @@
 # Quantgent V2
 
-A fully automatic **Deriv** trading bot. It runs several bots at once (one per market and strategy), trades
-**multipliers with a stop-loss on every trade**, and switches between your demo and real account with one command.
-It also has a research lab that tests every strategy on every Deriv market with Deriv's real fees, and an MCP server
-so your agents (Claude Code, Codex, OpenCode, Hermes / Assimilis) can run it.
+A trading bot with a web dashboard and four modes:
 
-> **Straight answer first: no strategy here has been shown to win after Deriv's fees.** I tested 5 strategies on
-> 18 Deriv markets (forex, gold, silver, BTC, ETH) over the last year with Deriv's real commission. All of them lost
-> money overall, and none beat random entries by a margin you could trust. On gold the default bots made money,
-> but **random entries on gold made money too**: gold rose a lot this year. That is the market, not a skill the bot
-> has, and it can reverse. Details and how to re-check it yourself: `docs/RESEARCH.md` and `quantgent research`.
-> Run it on your **demo** account first.
+| Mode | What it trades | Broker | How it trades |
+|---|---|---|---|
+| **Deriv** (main) | Gold multipliers | Deriv | Fully automatic, every candle, stop-loss on every trade |
+| **US Market** | The S&P 500 (SPY) | Interactive Brokers (works from Jamaica) or Alpaca (US residents) | Holds it while it is above its 10-month average, cash when below |
+| **US Stocks** | Apple, Microsoft, Nvidia, Amazon, Alphabet | same | Same rule, each stock on its own, equal weight |
+| **Jamaica Stocks** | NCB Financial, GraceKennedy, Sagicor, JMMB, Wisynco | Your JSE broker | Same rule; tells you what to buy/sell, you place it in your broker app |
 
-## What it does
+It runs on your computer or your VPS, has an MCP server so your agents can run it, and starts on demo/paper.
 
-- **Bots (default):** gold (`frxXAUUSD`) London breakout and gold Donchian breakout, both on 1-hour candles.
-  Add or change bots in `~/.quantgent/config.json`. Strategies: `london_breakout`, `donchian_trend`, `ema_cross`.
-- **Every trade:** a Deriv multiplier with a stop-loss sized so that being stopped out loses your chosen risk (default
-  **2% of the balance**), a take-profit at 2x that, and a time exit. It uses the smallest multiplier Deriv allows
-  (x100 on most markets) and the broker's own multiplier list. It skips a trade whose stop Deriv cannot accept.
-- **Runs by itself:** reads each candle as it closes, trades, settles, reconnects. Up to 3 positions open at once.
-- **Protection you can change:** daily loss stop (10%), maximum drawdown (35%), pause after 6 losses in a row,
-  kill switch. All are settings, not code (see Settings).
+## What to expect (read this)
 
-## Set it up (about 10 minutes)
+- **US Market is the one with real long-run evidence.** Over 145 years of S&P 500 data, the bot's rule made about
+  **10.8% a year with a worst fall of 43%**, against 9.4% a year and an 82% fall for just holding. Since 1950:
+  12.2% a year, worst fall 19%. It trails plain holding in long bull markets (2010-2026: 12.8% vs 14.4%).
+  Check it in the dashboard (US Market -> "Show the history test") or `quantgent backtest us_market`.
+- **Deriv has no proven edge.** Tested on 18 Deriv markets with Deriv's real fees: every strategy lost money overall,
+  and none beat random entries. The gold bots made money in this year's gold rally, and so did random entries.
+  Run it on demo; use real money on Deriv only as money you can afford to lose.
+- **Single stocks and JSE stocks** follow the same rule as the S&P 500, but individual stocks swing more and were not
+  tested over the same history. JSE data needs a source (see below).
+- No bot can guarantee profit. Everything shown is history, not a forecast.
 
-1. Install Node.js 20 or newer, then:
-   ```bash
-   git clone https://github.com/wearecyberrock/quantgent-v2 && cd quantgent-v2
-   npm install
-   node bin/quantgent.js init
-   ```
-2. Deriv: log in at developers.deriv.com, create an **App ID**, and a **personal access token with Trade scope**
-   (never tick Payments/Withdraw). Note your demo account ID (VRTC...) and real account ID (CR...).
-3. Put them in `~/.quantgent/.env`:
-   ```
-   DERIV_TOKEN=your-token
-   DERIV_APP_ID=your-app-id
-   DERIV_DEMO_ACCOUNT_ID=VRTC1234567
-   DERIV_REAL_ACCOUNT_ID=CR1234567
-   ```
-4. Check it: `node bin/quantgent.js doctor`
-5. Start it (demo): `node bin/quantgent.js run`, then open http://127.0.0.1:8799 (token is in `~/.quantgent/api.token`).
+## Why these markets
+
+- **S&P 500 (SPY)**: you asked why not the popular one: this is it. It is the 500 biggest US companies in one
+  fund, the most traded market in the world, and the one with the longest record. SPY is the S&P 500 fund.
+- **US stocks**: the five most traded large US companies. Change the list in settings.
+- **Interactive Brokers**: Alpaca, the usual bot broker, did not list Jamaica as a supported country; IBKR accepts
+  Jamaican residents and has a full trading API. US residents can use Alpaca instead.
+- **JSE**: no Jamaican broker (JMMB, NCB, Sagicor, Barita...) offers a trading API, so no bot can place JSE orders by
+  itself. Quantgent does everything else: it watches the prices, decides, and shows you the exact order
+  ("BUY 120 NCBFG"); you place it in your broker app and type in the price you got.
+
+## Install
+
+```bash
+git clone https://github.com/wearecyberrock/quantgent-v2 && cd quantgent-v2
+npm install
+node bin/quantgent.js init        # makes ~/.quantgent with a .env file for your keys
+node bin/quantgent.js run         # starts the dashboard and the Deriv bot (demo)
+```
+
+Open the address it prints (http://127.0.0.1:8799) and paste the **admin token** from `~/.quantgent/admin.token`.
+
+## Connect each mode
+
+**Deriv**: at developers.deriv.com create an App ID and a token with **Trade** scope only. In `~/.quantgent/.env`:
+`DERIV_TOKEN`, `DERIV_APP_ID`, `DERIV_DEMO_ACCOUNT_ID` (VRTC...), `DERIV_REAL_ACCOUNT_ID` (CR...).
+
+**US Market / US Stocks (Interactive Brokers)**:
+1. Open an IBKR account (a paper account comes with it).
+2. Download IBKR's *Client Portal Gateway*, start it (`bin/run.sh root/conf.yaml`, or `bin\run.bat` on Windows).
+3. Open https://localhost:5000 and log in: your **paper** username for demo, your normal username for real money.
+   IBKR asks you to log in again about once a day.
+4. Historical prices through the API can need an IBKR market-data subscription.
+US residents with Alpaca instead: `QUANTGENT_US_BROKER=alpaca` plus `ALPACA_KEY_ID` / `ALPACA_SECRET`.
+
+**Jamaica Stocks**: give it prices, either a CSV per stock in `~/.quantgent/data/jse/` (`NCBFG.csv` with columns
+`date,open,high,low,close`; export from your broker or the JSE site) or a Twelve Data key (`TWELVEDATA_KEY`; JSE prices
+need their Grow plan). Then in the dashboard, open **Jamaica Stocks**, press Start, and check "Orders to place".
+
+`node bin/quantgent.js doctor` checks every connection.
 
 ## Real money
 
+In the dashboard: open a mode, press **Go live (real money)** (admin token). Or in a terminal:
 ```bash
-node bin/quantgent.js live on deriv          # shows the real account and balance, asks y/N
-node bin/quantgent.js live on deriv --yes    # no prompt
-node bin/quantgent.js live off               # back to demo
+node bin/quantgent.js live on deriv      # or us_market, us_stock, jse
+node bin/quantgent.js live off           # back to demo/paper
 ```
-
-Optional extra caps: `--max-order 50` (largest stake), `--max-daily-loss 100`, `--hours 24` (switches itself off).
-The running bot moves to the real account within a minute. Agents cannot switch to real money (no MCP tool does it).
-
-## Commands
-
-| | |
-|---|---|
-| `run` | start the bots, the API and the status page |
-| `status` | demo/live, each bot's state, today's P&L |
-| `signal deriv` | what each bot sees right now |
-| `research [--markets frxXAUUSD,frxEURUSD] [--tf h4]` | test strategies on Deriv data with real fees vs random |
-| `backtest deriv` | research for your configured bots only |
-| `live on/off` | real money on or off |
-| `kill` / `clear-kill deriv` | stop all new trades / allow them again |
-| `reconcile [--ack]` | after a crash mid-trade: check the Deriv statement, then acknowledge |
-| `mcp` | MCP server for agents |
+For IBKR, the gateway must be logged into your real account; the bot refuses to trade if demo/real don't match.
+Agents (MCP) cannot switch to real money.
 
 ## Settings (`~/.quantgent/config.json`)
 
 ```json
 {
   "areas": {
+    "us_stock": { "symbols": ["AAPL", "MSFT", "NVDA", "TSLA"] },
+    "jse": { "symbols": ["NCBFG", "GK", "JBG", "SVL"] },
     "deriv": {
-      "bots": [
-        { "symbol": "frxXAUUSD", "strategy": "london_breakout", "granularity": 3600 },
-        { "symbol": "frxGBPUSD", "strategy": "ema_cross", "granularity": 14400 }
-      ],
-      "maxOpenPositions": 3,
-      "maxOrderNotional": 1000,
-      "risk": { "maxStakePctPerTrade": 2, "dailyLossLimitPct": 10, "maxDrawdownPct": 35, "maxConsecutiveLosses": 6 }
+      "bots": [{ "symbol": "frxXAUUSD", "strategy": "london_breakout", "granularity": 3600 }],
+      "risk": { "maxStakePctPerTrade": 2, "dailyLossLimitPct": 10 }
     }
   }
 }
 ```
+Deriv strategies: `london_breakout`, `donchian_trend`, `ema_cross`. `maxStakePctPerTrade` = % of the balance lost if
+a Deriv trade hits its stop. Stock modes put about 95% of the account to work, split equally across the list.
 
-`maxStakePctPerTrade` is the money lost if a trade hits its stop, as a % of the balance. Set the limits as high
-as you like; to effectively turn one off, set it to 100 (percent) or 1000 (trades).
+## Commands
+
+| | |
+|---|---|
+| `run [--areas deriv,us_market,us_stock,jse]` | dashboard + bots (Deriv starts by default) |
+| `status` / `signal <mode>` | what is running / what each rule says now |
+| `backtest us_market` | the 145-year S&P 500 test |
+| `research` | every Deriv strategy on every Deriv market with real fees, vs random |
+| `live on/off <mode>` | real money |
+| `kill` / `clear-kill <mode>` | stop new trades / allow them again |
+| `tickets`, `fill <id> <price>` | JSE orders to place and confirming them |
+| `mcp` | MCP server for agents |
 
 ## Agents (MCP)
 
-```bash
-claude mcp add quantgent -- node /absolute/path/quantgent-v2/bin/quantgent.js mcp
-```
-Codex: `[mcp_servers.quantgent]` with `command = "node"` and `args = ["/absolute/path/quantgent-v2/bin/quantgent.js", "mcp"]`.
-Assimilis: Settings -> Key vault and MCP servers, same command.
-Tools: `list_areas`, `get_status`, `get_signal`, `research`, `backtest`, `start_area`, `stop_area`, `kill_switch`,
-`recent_activity`, `list_tickets`.
+`claude mcp add quantgent -- node /path/to/quantgent-v2/bin/quantgent.js mcp` (Codex and Assimilis: same command).
+Tools: status, signals, research, backtest, start/stop a mode, kill switch, activity, JSE tickets.
 
-## Run it 24/7 on the VPS
+## Run 24/7
 
-Use `deploy/quantgent.service` (its own service, separate from Assimilis). Keep the API on 127.0.0.1.
-Never run two copies on the same Deriv account.
+`deploy/quantgent.service` runs it on the VPS as its own service. The dashboard listens on 127.0.0.1; reach it with
+an SSH tunnel (`ssh -L 8799:127.0.0.1:8799 your-vps`) or put HTTPS in front. IBKR's gateway needs a browser login,
+so for US modes a computer you can log in from is easiest.
 
-## Other markets (off by default)
+## Tested
 
-The code still has US stocks/ETFs (Alpaca, which needs a US-eligible account) and the Jamaica Stock Exchange (no
-public trading API, so it makes order tickets you place with your broker). Turn one on with
-`{ "areas": { "jse": { "enabled": true } } }`. Minara was looked at and is not used: it trades crypto on its own
-platform, not Deriv (your fork is `wearecyberrock/minara-skills`).
+66 automated tests: every mode's order flow against fake brokers (Deriv, IBKR including its "are you sure?"
+confirmations, Alpaca, JSE tickets), sizing, demo/real mismatch refusal, kill switch, crash recovery, the API, the
+MCP server. Live: Deriv's public data, market list, real fees and the research; the S&P 500 history test; the
+dashboard opened in Chromium (desktop and phone). **Not run with real accounts**: your Deriv token, IBKR login and JSE
+data are needed for that, so start on demo/paper.
 
-## What was tested
-
-- 56 automated tests (`npm test`): sizing (the stop loses exactly the risk; impossible stops are refused), the
-  real-money switch, kill switch, crash recovery, the Deriv client against a fake Deriv, multi-bot non-blocking
-  trading, the lab, the API and the MCP server.
-- **Live against Deriv's public API:** market list, real multiplier ranges, real commissions, a year of candles for
-  18 markets, the research results above, the running bots reading candles, and `signal`.
-- **Not tested here:** your demo/real account (needs your token). The demo run is how you check order placement,
-  fills and settlement before real money.
-
-## Safety notes that matter with real money
-
-- If the bot restarts while a trade is open, Deriv still has its stop-loss and take-profit, but the time exit is lost:
-  close it in Deriv if needed. A trade whose result was not recorded pauses real trading until `quantgent reconcile --ack`.
-- Deriv's synthetic indices (Volatility, Boom/Crash...) are random-number generators; the bot does not trade them.
-  Martingale (doubling after losses) is not included: on these markets it raises the chance of losing everything.
+Note: Deriv limits price-history requests. Running `research` downloads a lot; if Deriv throttles you, the bots
+wait and retry by themselves.

@@ -3,6 +3,7 @@ import { Store } from '../store.js';
 import { Gate } from '../gate.js';
 import { armSummary } from '../arm.js';
 import { AlpacaBroker } from '../brokers/alpaca.js';
+import { IbkrBroker } from '../brokers/ibkr.js';
 import { DerivClient } from '../brokers/deriv.js';
 import { SimBroker, TicketBroker } from '../brokers/sim.js';
 import { JseData } from '../data/jse.js';
@@ -14,8 +15,8 @@ import { DerivTrader, DerivFleet } from './deriv.js';
  * through this class, so they all share one set of rules.
  */
 export class Supervisor {
-  constructor({ areas = loadAreas(), store = new Store(), env = process.env, fetch: f = globalThis.fetch, factory = {}, clock = Date.now } = {}) {
-    Object.assign(this, { areas, store, env, fetch: f, factory, clock });
+  constructor({ areas = loadAreas(), store = new Store(), env = process.env, fetch: f = globalThis.fetch, factory = {}, clock = Date.now, ibkrRequest = null } = {}) {
+    Object.assign(this, { areas, store, env, fetch: f, factory, clock, ibkrRequest });
     this.rt = {};
     for (const cfg of Object.values(areas)) this.rt[cfg.id] = { gate: new Gate({ areaId: cfg.id, config: cfg, store, clock }), running: false, last: null, error: null };
   }
@@ -38,6 +39,10 @@ export class Supervisor {
     let broker, data;
     if (cfg.broker === 'alpaca') {
       broker = new AlpacaBroker({ keyId: live ? e.ALPACA_LIVE_KEY_ID : e.ALPACA_KEY_ID, secret: live ? e.ALPACA_LIVE_SECRET : e.ALPACA_SECRET, live, fetch: this.fetch });
+      data = broker;
+    } else if (cfg.broker === 'ibkr') {
+      // Paper or real is decided by which IBKR login the gateway holds; the gate refuses a mismatch.
+      broker = new IbkrBroker({ baseUrl: e.IBKR_GATEWAY_URL, accountId: live ? e.IBKR_LIVE_ACCOUNT_ID || e.IBKR_ACCOUNT_ID : e.IBKR_PAPER_ACCOUNT_ID || e.IBKR_ACCOUNT_ID, request: this.ibkrRequest, session: cfg.session });
       data = broker;
     } else {
       const a = this.store.area(id);

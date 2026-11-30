@@ -16,6 +16,8 @@ import { round2 } from '../util.js';
 const REST = 'https://api.derivws.com/trading/v1/options';
 export const PUBLIC_WS = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const SYMBOL_RE = /^[A-Za-z0-9_]{2,24}$/;
+const HISTORY_CACHE = new Map();
+export const clearHistoryCache = () => HISTORY_CACHE.clear();
 const num = (v) => {
   if (v == null || !['number', 'string'].includes(typeof v) || String(v).trim() === '' || !Number.isFinite(Number(v))) throw new Error('Invalid numeric broker response');
   return Number(v);
@@ -131,7 +133,25 @@ export class DerivClient extends EventEmitter {
     return { balance: num(r.balance.balance), currency: r.balance.currency, loginid: r.balance.loginid };
   }
 
-  async history(symbol, { count = 1000, end = 'latest', style = 'ticks', granularity = 60 } = {}) {
+  /**
+   * Candles/ticks. Recent candle requests are shared between every bot and the GUI for a short time, and retried
+   * once after a pause on a Deriv timeout or rate limit, because Deriv limits history requests per connection.
+   */
+  async history(symbol, opts = {}) {
+    const { count = 1000, end = 'latest', style = 'ticks', granularity = 60 } = opts;
+    const key = style === 'candles' && end === 'latest' ? `${symbol}|${granularity}|${count}` : null;
+    const hit = key && HISTORY_CACHE.get(key);
+    if (hit && Date.now() - hit.at < Math.min(60_000, granularity * 500)) return hit.promise;
+    const run = async () => {
+      try { return await this._history(symbol, opts); }
+      catch (e) { if (!/timed out|rate limit/i.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 4000)); return this._history(symbol, opts); }
+    };
+    const promise = run();
+    if (key) { HISTORY_CACHE.set(key, { at: Date.now(), promise }); promise.catch(() => HISTORY_CACHE.delete(key)); }
+    return promise;
+  }
+
+  async _history(symbol, { count = 1000, end = 'latest', style = 'ticks', granularity = 60 } = {}) {
     if (!SYMBOL_RE.test(symbol) || !Number.isInteger(count) || count < 2 || count > 5000 || !['ticks', 'candles'].includes(style)) throw new Error('Invalid historical data request.');
     const payload = { ticks_history: symbol, count, end, style, adjust_start_time: 1 };
     if (style === 'candles') {

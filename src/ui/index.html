@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quantgent</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--line:#2a3240;--text:#e6edf3;--muted:#8b98a9;--accent:#4f8cff;--ok:#2ea043;--warn:#d29922;--bad:#f85149;--live:#da3633;--radius:12px;color-scheme:dark}
+@media (prefers-color-scheme:light){:root{--bg:#f5f7fa;--panel:#fff;--panel2:#f0f3f7;--line:#d8dee6;--text:#1b2330;--muted:#5b6778;--accent:#2563eb;--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e;--live:#cf222e;color-scheme:light}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:2}
+.logo{font-weight:700;font-size:18px;margin-right:auto}.logo small{color:var(--muted);font-weight:500;margin-left:6px}
+input,select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;min-width:0}
+button{font:inherit;cursor:pointer;border-radius:8px;padding:7px 14px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{border-color:var(--bad);color:var(--bad)}button.live{background:var(--live);border-color:var(--live);color:#fff}button:disabled{opacity:.45;cursor:not-allowed}
+nav{display:flex;gap:6px;padding:12px 16px 0;overflow-x:auto;max-width:1100px;margin:0 auto}
+nav button{border-radius:10px 10px 0 0;border-bottom:none;white-space:nowrap}nav button.on{background:var(--panel);border-color:var(--accent);color:var(--accent)}
+main{max-width:1100px;margin:0 auto;padding:0 16px 40px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-top:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}.card h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.big{font-size:22px;font-weight:700}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.muted{color:var(--muted)}.small{font-size:13px}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700;letter-spacing:.04em}.b-demo{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}.b-live{background:var(--live);color:#fff}.b-run{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}.b-stop{background:var(--panel2);color:var(--muted)}.b-kill{background:var(--bad);color:#fff}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase}
+.pos{color:var(--ok)}.neg{color:var(--bad)}.warnbox{border:1px solid var(--warn);color:var(--warn);border-radius:8px;padding:10px;font-size:14px;margin-top:10px}
+.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stat div{background:var(--panel2);border-radius:8px;padding:10px}.stat b{display:block;font-size:18px}
+.log{max-height:320px;overflow:auto;font-size:13px}.log div{padding:6px 0;border-bottom:1px solid var(--line)}
+.hidden{display:none}.empty{padding:40px;text-align:center;color:var(--muted)}
+@media (max-width:560px){.stat{grid-template-columns:1fr 1fr}header .logo{width:100%}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Quantgent<small>trading bot</small></div>
+  <input id="tok" type="password" placeholder="paste your token" size="28" aria-label="Access token">
+  <button class="primary" id="connect">Connect</button>
+  <span id="role" class="badge b-stop">not connected</span>
+  <button class="danger" id="killall" title="Stop every new trade in every mode">Kill all</button>
+</header>
+<nav id="tabs"></nav>
+<main id="main"><div class="empty">Paste the token from <code>~/.quantgent/admin.token</code> (full control) or <code>api.token</code> (view, start, stop) and press Connect.</div></main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const S = { tok: sessionStorage.getItem('qgt') || '', tab: sessionStorage.getItem('qgtab') || 'deriv', areas: [], status: [], admin: false, audit: [], tickets: [], signals: {}, spx: null, busy: {} };
+$('#tok').value = S.tok;
+async function api(path, method = 'GET', body) {
+  const r = await fetch(path, { method, headers: { authorization: 'Bearer ' + S.tok, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+$('#connect').onclick = () => { S.tok = $('#tok').value.trim(); sessionStorage.setItem('qgt', S.tok); load(); };
+$('#killall').onclick = async () => { if (!S.tok) return; if (confirm('Stop every NEW trade in every mode? Open positions keep their stops; you can close them yourself.')) { await api('/api/kill', 'POST', { reason: 'gui kill all' }); refresh(); } };
+const ICON = { deriv: 'Deriv', us_market: 'US Market', us_stock: 'US Stocks', jse: 'Jamaica Stocks' };
+
+async function load() {
+  try { S.areas = (await api('/api/areas')).areas; await refresh(); }
+  catch (e) { $('#main').innerHTML = `<div class="empty">Could not connect: ${esc(e.message)}</div>`; $('#role').textContent = 'not connected'; $('#role').className = 'badge b-stop'; }
+}
+async function refresh() {
+  const s = await api('/api/status'); S.status = s.areas; S.admin = s.admin;
+  S.audit = (await api('/api/audit?limit=300')).events;
+  S.tickets = (await api('/api/tickets')).tickets;
+  $('#role').textContent = S.admin ? 'admin' : 'agent (view, start, stop)'; $('#role').className = 'badge ' + (S.admin ? 'b-run' : 'b-stop');
+  render();
+}
+function render() {
+  $('#tabs').innerHTML = S.areas.map((a) => { const st = S.status.find((x) => x.id === a.id) || {}; return `<button class="${S.tab === a.id ? 'on' : ''}" data-tab="${a.id}">${esc(ICON[a.id] || a.label)} ${a.id === 'deriv' ? '<span class="muted small">main</span>' : ''} ${st.mode === 'live' ? '<span class="badge b-live">LIVE</span>' : ''}</button>`; }).join('');
+  document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; sessionStorage.setItem('qgtab', S.tab); render(); }));
+  const a = S.areas.find((x) => x.id === S.tab) || S.areas[0]; const st = S.status.find((x) => x.id === a.id) || {};
+  $('#main').innerHTML = `<div class="grid">${control(a, st)}${why(a)}${today(a, st)}${trading(a)}${a.id === 'jse' ? tickets() : ''}${a.id === 'us_market' ? history() : ''}${activity(a)}</div>`;
+  bind(a, st);
+}
+function control(a, st) {
+  const live = st.mode === 'live';
+  return `<section class="card"><h2>${esc(a.label)}</h2>
+  <div class="row" style="margin-bottom:12px"><span class="badge ${live ? 'b-live' : 'b-demo'}">${live ? 'REAL MONEY' : 'DEMO / PAPER'}</span>
+  <span class="badge ${st.running ? 'b-run' : 'b-stop'}">${st.running ? 'RUNNING' : 'STOPPED'}</span>${st.killSwitch ? '<span class="badge b-kill">KILL SWITCH</span>' : ''}</div>
+  <div class="row"><button class="primary" id="startstop">${st.running ? 'Stop bot' : 'Start bot'}</button>
+  ${S.admin ? `<button class="${live ? '' : 'live'}" id="livebtn">${live ? 'Back to demo' : 'Go live (real money)'}</button>` : '<span class="muted small">Admin token needed to go live</span>'}
+  ${st.killSwitch && S.admin ? '<button id="clearkill">Clear kill switch</button>' : `<button class="danger" id="killone">Kill</button>`}</div>
+  ${st.error ? `<div class="warnbox">${esc(st.error)}<br>${esc(setupHint(a, st.error))}</div>` : ''}
+  ${st.uncertainOrders ? `<div class="warnbox">${st.uncertainOrders} order(s) have an unknown result. Check your broker, then run <code>quantgent reconcile</code>.</div>` : ''}
+  <p class="muted small" style="margin-bottom:0">Broker: ${esc(brokerName(a))}${live && st.arm?.expiresAt && st.arm.expiresAt !== 'never' ? ` · live until ${esc(st.arm.expiresAt)}` : ''}</p></section>`;
+}
+const brokerName = (a) => ({ deriv: 'Deriv', ibkr: 'Interactive Brokers (open to Jamaican residents)', alpaca: 'Alpaca (US residents)', jse: 'your JSE broker (order tickets)' }[a.broker] || a.broker);
+function setupHint(a, err) {
+  if (/IBKR|gateway/i.test(err)) return 'Start the IBKR Client Portal Gateway and log in at https://localhost:5000.';
+  if (/DERIV|Deriv account|App ID/i.test(err)) return 'Add DERIV_TOKEN, DERIV_APP_ID and your account IDs to ~/.quantgent/.env, then run quantgent doctor.';
+  if (/No data for|TWELVEDATA/i.test(err)) return 'Add CSV price files in ~/.quantgent/data/jse/ or a Twelve Data key (JSE data needs their Grow plan).';
+  return '';
+}
+function why(a) { return `<section class="card"><h2>Why this market</h2><p style="margin-top:0">${esc(a.why)}</p><p class="muted small" style="margin-bottom:0">No bot can promise profit. Results shown here are history, not a forecast.</p></section>`; }
+function today(a, st) {
+  const r = st.risk || {}; const pnl = r.dayPnl ?? 0;
+  let detail = '';
+  const last = st.last;
+  if (last?.skipped) detail = `<p class="muted">${esc(last.skipped === 'market closed' ? 'Market closed right now. The bot checks again when it opens.' : last.skipped)}</p>`;
+  else if (last?.bots) detail = `<table><tr><th>Bot</th><th>State</th><th>Last</th></tr>${last.bots.map((b) => `<tr><td>${esc(b.bot)}</td><td>${esc(b.state)}${b.reason ? `<div class="muted small">${esc(b.reason)}</div>` : ''}${b.error ? `<div class="neg small">${esc(b.error)}</div>` : ''}</td><td>${b.lastResult != null ? `<span class="${b.lastResult >= 0 ? 'pos' : 'neg'}">${esc(b.lastResult)}</span>` : esc(b.signal || '-')}</td></tr>`).join('')}</table>`;
+  else if (last?.symbols) detail = `<table><tr><th>Symbol</th><th>Today</th></tr>${Object.entries(last.symbols).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v.action)}<div class="muted small">${esc(v.reason || v.error || '')}</div></td></tr>`).join('')}</table>`;
+  else detail = `<p class="muted">${st.running ? 'Waiting for the first check...' : 'Start the bot to see what it does.'}</p>`;
+  return `<section class="card"><h2>Today</h2><div class="stat"><div><span class="muted small">P&L</span><b class="${pnl >= 0 ? 'pos' : 'neg'}">${pnl >= 0 ? '+' : ''}${esc(pnl)} ${esc(a.currency)}</b></div><div><span class="muted small">Trades</span><b>${esc(r.tradesToday ?? 0)}</b></div><div><span class="muted small">Risk</span><b class="small">${esc(r.stateLabel || '-')}</b></div></div><div style="margin-top:12px">${detail}</div></section>`;
+}
+function trading(a) {
+  const items = a.bots ? a.bots.map((b) => `${b.symbol} · ${b.strategy} · ${b.granularity / 3600}h`) : a.symbols;
+  const sig = S.signals[a.id];
+  let body = '';
+  if (sig?.error) body = `<div class="warnbox">${esc(sig.error)}<br>${esc(setupHint(a, sig.error))}</div>`;
+  else if (sig?.bots) body = `<table><tr><th>Bot</th><th>Signal now</th></tr>${sig.bots.map((b) => `<tr><td>${esc(b.symbol)}<div class="muted small">${esc(b.strategy)}</div></td><td>${b.signal ? `<b>${esc(b.signal.type === 'MULTUP' ? 'BUY (up)' : 'SELL (down)')}</b><div class="small">${esc(b.signal.reason)}</div>` : '<span class="muted">no trade on the last candle</span>'}</td></tr>`).join('')}</table>`;
+  else if (sig?.length) body = `<table><tr><th>Symbol</th><th>Rule says</th></tr>${sig.map((x) => `<tr><td>${esc(x.symbol)}</td><td>${x.error ? `<span class="neg small">${esc(x.error)}</span>` : `<b>${esc(x.decision)}</b><div class="small muted">${esc(x.reason)}</div>`}</td></tr>`).join('')}</table>`;
+  return `<section class="card"><h2>What it trades</h2><p style="margin-top:0">${items.map((x) => `<span class="badge b-stop" style="margin:2px">${esc(x)}</span>`).join(' ')}</p><button id="sigbtn" ${S.busy.sig ? 'disabled' : ''}>${S.busy.sig ? 'Checking...' : 'Check signals now'}</button><div style="margin-top:10px">${body}</div></section>`;
+}
+function tickets() {
+  const open = S.tickets.filter((t) => t.status === 'open'), done = S.tickets.filter((t) => t.status !== 'open').slice(-8).reverse();
+  return `<section class="card"><h2>Orders to place (JSE)</h2>${open.length ? `<table><tr><th>Order</th><th>Fill</th></tr>${open.map((t) => `<tr><td><b>${esc(t.side.toUpperCase())} ${esc(t.qty)} ${esc(t.symbol)}</b><div class="small muted">${esc(t.instruction)}</div></td><td>${S.admin ? `<input size="7" placeholder="price" data-fill="${esc(t.id)}"><button data-confirm="${esc(t.id)}">Filled</button>` : '<span class="muted small">admin</span>'}</td></tr>`).join('')}</table>` : '<p class="muted">No orders waiting. When the bot is live it lists here exactly what to buy or sell; place it in your broker app, then enter the price you got.</p>'}
+  ${done.length ? `<h2 style="margin-top:14px">Recently filled</h2><table>${done.map((t) => `<tr><td>${esc(t.side)} ${esc(t.fillQty ?? t.qty)} ${esc(t.symbol)}</td><td>${esc(t.fillPrice ?? '')} JMD</td></tr>`).join('')}</table>` : ''}</section>`;
+}
+function history() {
+  const r = S.spx;
+  const tbl = r?.periods ? `<table><tr><th>Period</th><th>Buy & hold</th><th>Bot rule</th></tr>${r.periods.map((p) => `<tr><td>${esc(p.period)}</td><td>${esc(p.buyAndHold.cagrPct)}%/yr<div class="small muted">worst fall -${esc(p.buyAndHold.maxDrawdownPct)}%</div></td><td><b>${esc(p.monthlyTrend.cagrPct)}%/yr</b><div class="small muted">worst fall -${esc(p.monthlyTrend.maxDrawdownPct)}%</div></td></tr>`).join('')}</table><p class="muted small">${esc(r.source)}</p>` : r?.error ? `<div class="warnbox">${esc(r.error)}</div>` : '';
+  return `<section class="card"><h2>145 years of the S&P 500</h2><button id="spxbtn" ${S.busy.spx ? 'disabled' : ''}>${S.busy.spx ? 'Loading...' : 'Show the history test'}</button><div style="margin-top:10px">${tbl}</div></section>`;
+}
+function activity(a) {
+  const rows = S.audit.filter((e) => !e.area || e.area === a.id || (a.id === 'deriv' && e.bot)).slice(-60).reverse();
+  return `<section class="card" style="grid-column:1/-1"><h2>Activity</h2><div class="log">${rows.length ? rows.map((e) => `<div><span class="muted small">${esc(e.t.replace('T', ' ').slice(0, 19))}</span> <b>${esc(e.type)}</b> ${esc([e.bot, e.symbol, e.side, e.type === 'deriv-settled' ? `profit ${e.profit}` : '', e.reason, e.error].filter(Boolean).join(' · '))}</div>`).join('') : '<p class="muted">Nothing yet.</p>'}</div></section>`;
+}
+function bind(a, st) {
+  const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = async () => { try { await fn(); } catch (e) { alert(e.message); } refresh().catch(() => {}); }; };
+  on('startstop', () => api(`/api/areas/${a.id}/${st.running ? 'stop' : 'start'}`, 'POST'));
+  on('killone', () => confirm(`Stop new trades in ${a.label}?`) && api('/api/kill', 'POST', { area: a.id, reason: 'gui' }));
+  on('clearkill', () => api('/api/clear-kill', 'POST', { area: a.id }));
+  on('livebtn', async () => {
+    if (st.mode === 'live') return api('/api/live', 'POST', { area: a.id, on: false });
+    const msg = `Switch ${a.label} to REAL MONEY?\n\n` + (a.id === 'deriv' ? 'Research: no Deriv strategy has beaten Deriv\'s fees across markets. Test on demo first.' : a.id === 'jse' ? 'The bot will list orders for you to place with your broker.' : 'Your broker connection must be logged into your REAL account.') + '\n\nYou can lose money.';
+    if (confirm(msg)) return api('/api/live', 'POST', { area: a.id, on: true });
+  });
+  on('sigbtn', async () => {
+    S.busy.sig = true; render();
+    try { const r = await api('/api/signal/' + a.id); S.signals[a.id] = r.bots ? r : [r];
+      if (!r.bots && a.symbols?.length > 1) { const all = []; for (const s of a.symbols) { try { all.push(await api(`/api/signal/${a.id}?symbol=${encodeURIComponent(s)}`)); } catch (e) { all.push({ symbol: s, error: e.message }); } } S.signals[a.id] = all; }
+    } catch (e) { S.signals[a.id] = { error: e.message }; } finally { S.busy.sig = false; }
+  });
+  on('spxbtn', async () => { S.busy.spx = true; render(); try { S.spx = await api('/api/research/us_market'); } catch (e) { S.spx = { error: e.message }; } finally { S.busy.spx = false; } });
+  document.querySelectorAll('[data-confirm]').forEach((b) => (b.onclick = async () => {
+    const price = Number(document.querySelector(`[data-fill="${CSS.escape(b.dataset.confirm)}"]`).value);
+    if (!(price > 0)) return alert('Enter the price you actually got.');
+    try { await api(`/api/tickets/${encodeURIComponent(b.dataset.confirm)}/confirm`, 'POST', { price }); } catch (e) { alert(e.message); }
+    refresh();
+  }));
+}
+if (S.tok) load();
+setInterval(() => { if (S.tok && S.areas.length && !document.hidden) refresh().catch(() => {}); }, 10000);
+</script>
+</body>
+</html>

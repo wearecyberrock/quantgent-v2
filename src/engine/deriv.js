@@ -68,7 +68,12 @@ export class DerivTrader {
     try {
       candles = (await this.client.history(this.config.symbol, { style: 'candles', granularity: g, count: 400 }))
         .filter((c) => c.time + g <= now / 1000); // closed candles only
-    } catch (e) { this.nextDue = now + 60_000; throw e; } // back off: Deriv rate-limits history requests
+    } catch (e) { // back off (1, 2, 4... up to 15 min): Deriv throttles history requests
+      this.failures = (this.failures || 0) + 1;
+      this.nextDue = now + Math.min(15 * 60_000, 60_000 * 2 ** (this.failures - 1));
+      throw new Error(`${e.message} (Deriv price history unavailable; retrying ${new Date(this.nextDue).toISOString().slice(11, 16)} UTC)`);
+    }
+    this.failures = 0;
     const last = candles.at(-1);
     this.nextDue = ((last ? last.time : Math.floor(now / 1000)) + 2 * g) * 1000 + 3000; // just after the next close
     if (!last || last.time <= this.lastCandle) return this.status;

@@ -5,16 +5,17 @@ import { readJson } from './util.js';
  * The four trading areas. Defaults are deliberately conservative. Override any field in <home>/config.json:
  *   { "areas": { "us_stock": { "symbols": ["AAPL"], "maxOrderNotional": 5000 } } }
  *
- * Deriv is the product and the only area on by default. The other three stay in the code, switched off:
- *   us_market / us_stock  Alpaca (US broker; needs a US-eligible account), daily trend filter
- *   jse                   simulated ledger + order tickets (the JSE has no public trading API)
- * Turn one on with { "areas": { "jse": { "enabled": true } } }.
+ * Four modes. Deriv is the main one and starts with `quantgent run`; start the others from the GUI or with
+ * `quantgent run --areas deriv,us_market,...`.
+ *   us_market / us_stock  Interactive Brokers (accepts Jamaican residents) or Alpaca (US residents)
+ *   jse                   order tickets you place with your Jamaican broker (no JSE broker has an API)
  */
 const equityRisk = { maxStakePctPerTrade: 100, dailyLossLimitPct: 3, maxDrawdownPct: 15, maxTradesPerDay: 10, maxConsecutiveLosses: 4, coolOffMinutes: 1440, enableRecovery: false };
 
 export const DEFAULT_AREAS = {
   deriv: {
-    id: 'deriv', label: 'Deriv', kind: 'deriv', enabled: true, currency: 'USD', timeZone: 'UTC',
+    id: 'deriv', label: 'Deriv', kind: 'deriv', enabled: true, autostart: true,
+    why: 'Deriv is the main mode: fully automatic multipliers on gold, with a stop-loss on every trade. Research: no strategy has beaten Deriv\'s fees across markets; the gold bots made money in a rising gold year, as did random entries.', currency: 'USD', timeZone: 'UTC',
     // The bots that run. Chosen from the research in docs/RESEARCH.md; edit or extend in config.json.
     bots: [
       { symbol: 'frxXAUUSD', strategy: 'london_breakout', granularity: 3600 },
@@ -29,20 +30,24 @@ export const DEFAULT_AREAS = {
     risk: { maxStakePctPerTrade: 2, dailyLossLimitPct: 10, maxDrawdownPct: 35, maxTradesPerDay: 40, maxConsecutiveLosses: 6, coolOffMinutes: 120, tradeCooldownSeconds: 0, maxDailyStops: 3 },
   },
   us_market: {
-    id: 'us_market', enabled: false, label: 'US market (index ETFs)', kind: 'equity', broker: 'alpaca', currency: 'USD', timeZone: 'America/New_York',
-    symbols: ['SPY', 'QQQ'], decideAfter: '09:45', pollSeconds: 300, riskPct: 1, maxPositionPct: 40, maxOrderNotional: 1000,
-    params: { fast: 50, slow: 200, band: 0.005, atrPeriod: 20, stopAtr: 3 }, risk: equityRisk,
+    id: 'us_market', label: 'US Market (S&P 500)', kind: 'equity', enabled: true, currency: 'USD', timeZone: 'America/New_York',
+    broker: process.env.QUANTGENT_US_BROKER || 'ibkr', // ibkr works from Jamaica; set QUANTGENT_US_BROKER=alpaca for US residents
+    symbols: ['SPY'], strategy: 'monthly_trend', allocationPct: 95, decideAfter: '10:00', session: { open: '09:30', close: '16:00' }, pollSeconds: 300,
+    maxOrderNotional: 1_000_000, params: { months: 10 }, risk: equityRisk,
+    why: 'The S&P 500 is the 500 biggest US companies in one fund (SPY). It is the most traded market in the world and, over 145 years, has grown about 9-10% a year. The bot holds it while it is above its 10-month average and moves to cash when it falls below: that rule roughly halved the worst crashes in the history test.',
   },
   us_stock: {
-    id: 'us_stock', enabled: false, label: 'US stocks (large caps)', kind: 'equity', broker: 'alpaca', currency: 'USD', timeZone: 'America/New_York',
-    symbols: ['AAPL', 'MSFT', 'NVDA'], decideAfter: '09:45', pollSeconds: 300, riskPct: 0.5, maxPositionPct: 15, maxOrderNotional: 500,
-    params: { fast: 50, slow: 200, band: 0.01, atrPeriod: 20, stopAtr: 3 }, risk: equityRisk,
+    id: 'us_stock', label: 'US Stocks (recommended)', kind: 'equity', enabled: true, currency: 'USD', timeZone: 'America/New_York',
+    broker: process.env.QUANTGENT_US_BROKER || 'ibkr',
+    symbols: ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL'], strategy: 'monthly_trend', allocationPct: 95, decideAfter: '10:00', session: { open: '09:30', close: '16:00' }, pollSeconds: 300,
+    maxOrderNotional: 1_000_000, params: { months: 10 }, risk: equityRisk,
+    why: 'Five of the largest and most traded US companies (Apple, Microsoft, Nvidia, Amazon, Alphabet), equal weight, each held only while above its own 10-month average. Single stocks swing more than the S&P 500: expect bigger ups and downs.',
   },
   jse: {
-    id: 'jse', enabled: false, label: 'Jamaica Stock Exchange', kind: 'equity', broker: 'jse', currency: 'JMD', timeZone: 'America/Jamaica',
-    symbols: ['NCBFG', 'GK', 'SJ'], decideAfter: '10:00', session: { open: '09:30', close: '13:00' }, pollSeconds: 600,
-    riskPct: 0.5, maxPositionPct: 20, maxOrderNotional: 150000, startingCash: 1_000_000,
-    params: { fast: 50, slow: 200, band: 0.01, atrPeriod: 20, stopAtr: 3 }, risk: equityRisk,
+    id: 'jse', label: 'Jamaica Stocks (JSE)', kind: 'equity', broker: 'jse', enabled: true, currency: 'JMD', timeZone: 'America/Jamaica',
+    symbols: ['NCBFG', 'GK', 'SJ', 'JMMBGL', 'WISYNCO'], strategy: 'monthly_trend', allocationPct: 95, decideAfter: '10:00', session: { open: '09:00', close: '13:00' }, pollSeconds: 600,
+    maxOrderNotional: 100_000_000, startingCash: 1_000_000, params: { months: 10 }, risk: equityRisk,
+    why: 'Five large, actively traded JSE companies (NCB Financial, GraceKennedy, Sagicor, JMMB, Wisynco), equal weight, same 10-month rule. No Jamaican broker offers a trading API, so the bot tells you exactly what to buy or sell and you place it in your broker app (JMMB Moneyline, NCB, Sagicor, Barita...), then confirm the price.',
   },
 };
 

@@ -1,4 +1,21 @@
-# Research (Deriv multipliers, real fees)
+# Research
+
+## S&P 500, 1871-2026: the US Market rule
+
+Data: S&P 500 monthly prices and dividends (Shiller data, github.com/datasets/s-and-p-500). Rule: hold while the
+month-end price is above its 10-month average, otherwise cash (earning a bond-rate proxy). 0.1% cost per switch.
+
+| Period | Buy & hold | 10-month rule |
+|---|---|---|
+| 1881-2026 | 9.4%/yr, worst fall -82% | 10.8%/yr, worst fall -43% |
+| 1950-2026 | 11.5%/yr, worst fall -49% | 12.2%/yr, worst fall -19% |
+| last 30 years | 10.1%/yr, worst fall -49% | 11.3%/yr, worst fall -19% |
+| 2010-2026 | 14.4%/yr, worst fall -19% | 12.8%/yr, worst fall -19% |
+
+About one trade a year. Caveat: the data uses monthly AVERAGE prices, which flatters timing rules a little.
+Reproduce: `quantgent backtest us_market`.
+
+# Deriv multipliers, real fees
 
 Data: Deriv's own H1 candles for every market that offers multipliers (18: 14 forex pairs, gold, silver, BTC, ETH),
 about one year (Deriv serves no more), Dec 2025 to Nov 2026. Fees: Deriv's real commission, read from a live

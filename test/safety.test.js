@@ -11,7 +11,8 @@ const { homePath } = await import('../src/home.js');
 const { loadAreas } = await import('../src/areas.js');
 const { RiskEngine } = await import('../src/risk.js');
 
-const mk = () => { const areas = loadAreas(); const store = new Store(); return { store, gate: new Gate({ areaId: 'us_market', config: areas.us_market, store }), areas }; };
+const ALPACA = { areas: { us_market: { broker: 'alpaca', strategy: 'daily_trend', symbols: ['SPY', 'QQQ'], maxOrderNotional: 1000, riskPct: 1, maxPositionPct: 40, decideAfter: '09:45' } } };
+const mk = () => { const areas = loadAreas(ALPACA); const store = new Store(); return { store, gate: new Gate({ areaId: 'us_market', config: areas.us_market, store }), areas }; };
 const buy = (extra = {}) => ({ symbol: 'SPY', side: 'buy', notional: 500, brokerIsLive: false, ...extra });
 
 test('an area is in paper mode until someone arms it', () => {

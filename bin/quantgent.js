@@ -120,8 +120,8 @@ async function main() {
       const host = flags.host || '127.0.0.1';
       const server = createServer(sup);
       await new Promise((res) => server.listen(PORT, host, res));
-      console.log(`Quantgent running: http://${host}:${PORT}  (agent token: ${homePath('api.token')})`);
-      const want = flags.areas ? String(flags.areas).split(',') : Object.keys(areas).filter((k) => areas[k].enabled);
+      console.log(`Quantgent running: open http://${host}:${PORT}\n  admin token (full control): ${homePath('admin.token')}\n  agent token (view, start, stop): ${homePath('api.token')}`);
+      const want = flags.areas ? String(flags.areas).split(',') : Object.keys(areas).filter((k) => areas[k].enabled && areas[k].autostart);
       for (const id of want) { try { await sup.start(needArea(id)); console.log(`  ${id}: ${sup.statusOf(id).mode}`); } catch (e) { console.log(`  ${id}: not started - ${e.message}`); } }
       const stop = async () => { console.log('Stopping...'); await sup.stopAll(); server.close(); process.exit(0); };
       process.on('SIGINT', stop); process.on('SIGTERM', stop);
@@ -213,6 +213,8 @@ async function doctor() {
       const bars = await b.dailyBars('SPY', { limit: 260 }); add('Alpaca daily bars (SPY)', bars.length >= 201 ? 'ok' : 'fail', `${bars.length} bars`);
     } catch (e) { add('Alpaca PAPER account', 'fail', e.message); }
   } else add('Alpaca PAPER account', 'skip', 'set ALPACA_KEY_ID and ALPACA_SECRET (free paper keys)');
+  try { const ib = new (await import('../src/brokers/ibkr.js')).IbkrBroker(); const a = await ib.account(); add('IBKR gateway (US Market / US Stocks)', 'ok', `${a.id} ${ib.isLive ? 'REAL' : 'paper'} account, ${a.equity} ${a.currency}`); }
+  catch (e) { add('IBKR gateway (US Market / US Stocks)', 'skip', e.message.slice(0, 140)); }
   add('Alpaca LIVE keys', process.env.ALPACA_LIVE_KEY_ID && process.env.ALPACA_LIVE_SECRET ? 'ok' : 'skip', 'only needed to arm us_market / us_stock');
   // JSE
   const dir = homePath('data', 'jse'); const have = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.csv')) : [];
