@@ -3,3 +3,4 @@ node_modules/
 *.log
 .quantgent/
 coverage/
+research/data/

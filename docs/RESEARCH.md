@@ -1,18 +1,42 @@
-# Research status
+# Research (Deriv multipliers, real fees)
 
-| Strategy | Area | Status |
+Data: Deriv's own H1 candles for every market that offers multipliers (18: 14 forex pairs, gold, silver, BTC, ETH),
+about one year (Deriv serves no more), Dec 2025 to Nov 2026. Fees: Deriv's real commission, read from a live
+proposal for each market (2-4 bps of exposure on forex, 3.5 on gold, 7.6 on BTC, 12.3 on ETH, 16.9 on silver) plus
+1 bp slippage. A trade is skipped if its stop is wider than Deriv allows at x100 (1% of price).
+Split: first 60% of each market = development, last 40% = holdout. Strategy settings are textbook defaults, not tuned.
+Re-run any time: `quantgent research` (and `--tf h4`).
+
+## Results (holdout, all 18 markets together)
+
+| Strategy | H1 trades | H1 R/trade | H4 R/trade | Markets positive (H1) |
+|---|---|---|---|---|
+| London breakout | 1119 | -0.21 | - | 4/18 |
+| Donchian 20 + 200 EMA | 1389 | -0.22 | -0.05 | 3/18 |
+| EMA 20/50 + 200 EMA | 473 | -0.08 | -0.13 | 7/18 |
+| RSI(2) pullback | 1628 | -0.20 | -0.08 | 2/18 |
+| **Random entries** | 897 | -0.25 | -0.07 | 2/18 |
+
+Every strategy loses after fees, and none is clearly better than random entries. Commission alone costs 0.05-0.26R
+per trade at these stop sizes, which is larger than any effect the strategies show.
+
+## Gold, where the default bots run
+
+| Gold H1 | dev R/trade (n) | holdout R/trade (n) |
 |---|---|---|
-| Daily trend filter (SMA 50/200, 0.5-1% band, 3xATR stop) | us_market, us_stock, jse | Published record for trend-following in general; **not yet backtested on your data**. Expect lower drawdown, not higher return. Run `quantgent backtest <area> --years 10` (needs Alpaca keys or a CSV). |
-| Gold London breakout (H1, multipliers) | deriv | V1 reported +0.32R, 6/6 positive folds, 68 trades on older data. On the latest ~1 year of Deriv candles: 102 trades, +0.22R, 4/6 folds, verdict "no stable positive expectancy". **Candidate, unconfirmed.** |
-| EMA/RSI, Bollinger, Donchian, parity (Rise/Fall ticks) | deriv (optional) | V1: no out-of-sample edge. Synthetic indices are random. Research only. |
+| London breakout | +0.06 (47) | +0.26 (36) |
+| Donchian | +0.21 (100) | +0.13 (73) |
+| RSI(2) pullback | +0.02 (81) | +0.09 (95) |
+| **Random entries** | +0.10 (59) | **+0.42 (42)** |
 
-## How the backtests are kept honest
-- Decisions use completed bars only; fills happen at the next open (equities) or the signal candle's close (multipliers) with costs charged.
-- The equity backtest reports buy-and-hold over the same period and an in-sample / 30% holdout split, and says "no evidence" when the holdout does not beat it or when there are fewer than 10 trades.
-- The candle backtest assumes the stop is hit first when one bar touches both stop and target, reports per-fold results, and refuses to call fewer than ~100 trades evidence.
-- Never tune on the holdout and then quote it: pick parameters, then test once on data you did not look at.
+Gold rose strongly over the year. Random entries did as well as or better than the strategies, so the gold profit
+is the trend of the market, not skill. Expect it to disappear or reverse if gold stops rising.
 
-## Next research steps
-1. Run the equity backtest on 10+ years of SPY, QQQ and your three stocks with Alpaca data, and read the verdict.
-2. Paper-trade each area for a few weeks and compare live decisions with `quantgent signal`.
-3. Add and test a candidate Deriv strategy only against a fixed, untouched holdout.
+## What would be needed to find a real edge
+- Lower costs (Deriv MT5/cTrader accounts have different pricing; wider stops cut the fee per R).
+- Longer history than Deriv's one year (an external data source for gold/forex), with a strict holdout.
+- Forward testing on demo for months before trusting any number.
+
+## Earlier (V1) notes
+V1 reported +0.32R for the gold London breakout on older data. With Deriv's real commission on the last year it is
++0.26R on gold's holdout but -0.21R across all markets, and random entries on gold did better.

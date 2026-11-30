@@ -7,7 +7,7 @@ import { DerivClient } from '../brokers/deriv.js';
 import { SimBroker, TicketBroker } from '../brokers/sim.js';
 import { JseData } from '../data/jse.js';
 import { EquityTrader } from './equity.js';
-import { DerivTrader } from './deriv.js';
+import { DerivTrader, DerivFleet } from './deriv.js';
 
 /**
  * Owns every area's gate, broker and trading loop. The CLI, the HTTP API and the MCP server all go
@@ -26,10 +26,14 @@ export class Supervisor {
     const cfg = this.areas[id], rt = this.area(id), live = rt.gate.live, e = this.env;
     if (this.factory[id]) return this.factory[id]({ cfg, rt, live });
     if (cfg.kind === 'deriv') {
-      const client = new DerivClient({ token: e.DERIV_TOKEN, appId: e.DERIV_APP_ID, accountType: live ? 'real' : 'demo', accountId: live ? e.DERIV_REAL_ACCOUNT_ID : e.DERIV_DEMO_ACCOUNT_ID, autoReconnect: true, fetch: this.fetch });
-      const trader = new DerivTrader({ config: cfg, gate: rt.gate, store: this.store, client });
-      client.authorizeBuy = trader.authorizeBuy;
-      return { trader, live };
+      const bots = cfg.bots?.length ? cfg.bots : [{ symbol: cfg.symbol, strategy: cfg.strategy, granularity: cfg.granularity, contract: cfg.contract }];
+      const traders = bots.filter((b) => b.enabled !== false).map((bot) => {
+        const client = new DerivClient({ token: e.DERIV_TOKEN, appId: e.DERIV_APP_ID, accountType: live ? 'real' : 'demo', accountId: live ? e.DERIV_REAL_ACCOUNT_ID : e.DERIV_DEMO_ACCOUNT_ID, autoReconnect: true, fetch: this.fetch });
+        const t = new DerivTrader({ config: { ...cfg, ...bot }, gate: rt.gate, store: this.store, client });
+        client.authorizeBuy = t.authorizeBuy;
+        return t;
+      });
+      return { trader: new DerivFleet(traders), live };
     }
     let broker, data;
     if (cfg.broker === 'alpaca') {

@@ -7,7 +7,7 @@ import { homeDir, homePath, loadEnv } from '../src/home.js';
 import { loadAreas } from '../src/areas.js';
 import { Supervisor } from '../src/engine/supervisor.js';
 import { createServer, loadToken } from '../src/http.js';
-import { createArm, disarm, armSummary, MAX_ARM_HOURS } from '../src/arm.js';
+import { createArm, disarm, armSummary } from '../src/arm.js';
 import { AlpacaBroker } from '../src/brokers/alpaca.js';
 import { DerivClient } from '../src/brokers/deriv.js';
 import { reconcile } from '../src/engine/reconcile.js';
@@ -50,17 +50,20 @@ const HELP = `Quantgent V2 - a risk-gated trading engine (Deriv, US market, US s
   quantgent status                   mode, risk and last result per area
   quantgent signal <area> [symbol]   what the strategy says now (places nothing)
   quantgent backtest <area> [--symbol S] [--csv file] [--years N]
-  quantgent step <area>              one decision pass now (paper unless armed)
+  quantgent research [--tf h1|h4] [--markets a,b] [--strategies x,y] [--refresh]   test every Deriv strategy on
+                                     every Deriv multiplier market with real costs, against random entries
+  quantgent step <area>              one decision pass now (demo unless live)
   quantgent run [--areas a,b] [--port 8799] [--host 127.0.0.1]   start the engine, API and status page
   quantgent kill [area]              stop all new entries (exits stay allowed)
   quantgent clear-kill <area>        a human clears the kill switch
-  quantgent arm <area> [--max-order N] [--max-daily-loss N] [--hours H]   switch an area to REAL MONEY (interactive)
-  quantgent disarm [area]            back to paper immediately
+  quantgent live on [area] [--yes] [--max-order N] [--max-daily-loss N] [--hours H]   REAL MONEY (default area: deriv)
+  quantgent live off [area]          back to demo/paper immediately
   quantgent tickets | fill <id> <price> [qty]   JSE order tickets and confirming a real fill
   quantgent reconcile [--ack]        resolve orders with an unknown outcome
   quantgent mcp                      MCP server on stdio for agents
 
-Areas: ${Object.keys(areas).join(', ')}.  Everything is paper trading until you run \`quantgent arm\`.`;
+Areas: ${Object.keys(areas).filter((k) => areas[k].enabled).join(', ')} (enabled)${Object.keys(areas).some((k) => !areas[k].enabled) ? `; off: ${Object.keys(areas).filter((k) => !areas[k].enabled).join(', ')}` : ''}.
+Demo/paper until you run \`quantgent live on\`.`;
 
 async function main() {
   switch (cmd) {
@@ -95,6 +98,18 @@ async function main() {
       return out(r);
     }
 
+    case 'research': {
+      const { research } = await import('../src/backtest/derivlab.js');
+      const r = await research({ tf: flags.tf === 'h4' ? 'h4' : 'h1', symbols: flags.markets ? String(flags.markets).split(',') : null, strategies: flags.strategies ? String(flags.strategies).split(',') : null, refresh: !!flags.refresh, log: (m) => process.stderr.write(m + '\n') });
+      if (flags.json) return out(r);
+      const lines = [`Deriv research: ${r.markets} markets, ${r.tf.toUpperCase()}, real commission, holdout = last 40% of the data`];
+      for (const [k, v] of Object.entries(r.results)) {
+        lines.push(`\n${k.padEnd(16)} holdout ${v.holdout.n} trades, ${v.holdout.expR ?? '-'}R/trade, ${v.holdout.winPct ?? '-'}% wins, total ${v.holdout.sumR}R, markets positive ${v.marketsPositiveHoldout}${v.verdict ? `\n${''.padEnd(17)}-> ${v.verdict}` : ''}`);
+        for (const row of [...v.rows].sort((a, b) => (b.holdout.expR ?? -9) - (a.holdout.expR ?? -9)).slice(0, 3)) if (row.holdout.n) lines.push(`${''.padEnd(19)}${row.market.padEnd(10)} dev ${row.dev.expR}R (${row.dev.n})  holdout ${row.holdout.expR}R (${row.holdout.n})`);
+      }
+      return out(lines.join('\n'));
+    }
+
     case 'step': {
       const sup = new Supervisor({ areas });
       return out(await sup.stepOnce(needArea(pos[0])));
@@ -106,7 +121,7 @@ async function main() {
       const server = createServer(sup);
       await new Promise((res) => server.listen(PORT, host, res));
       console.log(`Quantgent running: http://${host}:${PORT}  (agent token: ${homePath('api.token')})`);
-      const want = flags.areas ? String(flags.areas).split(',') : Object.keys(areas);
+      const want = flags.areas ? String(flags.areas).split(',') : Object.keys(areas).filter((k) => areas[k].enabled);
       for (const id of want) { try { await sup.start(needArea(id)); console.log(`  ${id}: ${sup.statusOf(id).mode}`); } catch (e) { console.log(`  ${id}: not started - ${e.message}`); } }
       const stop = async () => { console.log('Stopping...'); await sup.stopAll(); server.close(); process.exit(0); };
       process.on('SIGINT', stop); process.on('SIGTERM', stop);
@@ -124,8 +139,13 @@ async function main() {
       return out(fmtStatus([r]));
     }
 
-    case 'arm': return arm(needArea(pos[0]));
-    case 'disarm': { disarm(pos[0] || null); return out(pos[0] ? `${pos[0]} is back to paper trading.` : 'All areas are back to paper trading.'); }
+    case 'live': {
+      if (pos[0] === 'on') return arm(needArea(pos[1] || 'deriv'));
+      if (pos[0] === 'off') { disarm(pos[1] || null); return out(pos[1] ? `${pos[1]} is back to demo/paper.` : 'Every area is back to demo/paper.'); }
+      return out(Object.fromEntries(Object.keys(areas).map((k) => [k, armSummary(k)])));
+    }
+    case 'arm': return arm(needArea(pos[0] || 'deriv'));
+    case 'disarm': { disarm(pos[0] || null); return out(pos[0] ? `${pos[0]} is back to demo/paper.` : 'Every area is back to demo/paper.'); }
 
     case 'tickets': return out(new Supervisor({ areas }).tickets());
     case 'fill': {
@@ -147,32 +167,29 @@ async function main() {
 }
 
 async function arm(id) {
-  if (!process.stdin.isTTY) die('Arming real money needs an interactive terminal. It cannot be scripted or done by an agent.');
   const cfg = areas[id];
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const ask = async (q, d) => { const a = (await rl.question(`${q}${d !== undefined ? ` [${d}]` : ''}: `)).trim(); return a === '' ? d : a; };
-  try {
-    // Prove which real account this is before asking for anything.
-    console.log(`\nChecking the REAL account for ${cfg.label}...`);
-    let account = null;
-    if (cfg.broker === 'alpaca') {
-      const a = await new AlpacaBroker({ keyId: process.env.ALPACA_LIVE_KEY_ID, secret: process.env.ALPACA_LIVE_SECRET, live: true }).account();
-      account = `${a.id} (${a.status}, equity ${a.equity} ${a.currency})`;
-    } else if (cfg.kind === 'deriv') {
-      const c = new DerivClient({ token: process.env.DERIV_TOKEN, appId: process.env.DERIV_APP_ID, accountId: process.env.DERIV_REAL_ACCOUNT_ID, accountType: 'real' });
-      const a = await c.connect(); c.close();
-      account = `${a.loginid} (balance ${a.balance} ${a.currency})`;
-    } else account = 'JSE tickets (no broker connection: you place each order yourself)';
-    console.log(`  Account: ${account}\n`);
-    const maxOrder = Number(flags['max-order'] ?? await ask(`Largest single order (${cfg.currency})`, cfg.maxOrderNotional));
-    const maxLoss = Number(flags['max-daily-loss'] ?? await ask(`Stop live trading for the day after losing (${cfg.currency})`, Math.round(maxOrder * 3)));
-    const hours = Number(flags.hours ?? await ask(`Arm for how many hours (max ${MAX_ARM_HOURS}; it switches itself off after)`, 24));
-    console.log(`\nThis switches ${id} to REAL MONEY for ${hours}h: orders up to ${maxOrder} ${cfg.currency}, stopping after a ${maxLoss} ${cfg.currency} loss in a day.\nYou can lose this money. No strategy here is proven to be profitable.`);
-    const phrase = `ARM ${id.toUpperCase()} REAL MONEY`;
-    if ((await rl.question(`Type exactly "${phrase}" to continue: `)).trim() !== phrase) die('Not confirmed. Nothing changed.');
-    const a = createArm(id, { maxOrderNotional: maxOrder, maxDailyLoss: maxLoss, hours, account });
-    console.log(`\n${id} is LIVE until ${new Date(a.expiresAt).toISOString()}. Undo any time: quantgent disarm ${id}`);
-  } finally { rl.close(); }
+  // Show which REAL account this is before switching anything.
+  let account;
+  if (cfg.broker === 'alpaca') {
+    const a = await new AlpacaBroker({ keyId: process.env.ALPACA_LIVE_KEY_ID, secret: process.env.ALPACA_LIVE_SECRET, live: true }).account();
+    account = `${a.id} (equity ${a.equity} ${a.currency})`;
+  } else if (cfg.kind === 'deriv') {
+    if (!process.env.DERIV_REAL_ACCOUNT_ID) die('Set DERIV_REAL_ACCOUNT_ID (your real Deriv account, e.g. CR1234567) in ~/.quantgent/.env first.');
+    const c = new DerivClient({ token: process.env.DERIV_TOKEN, appId: process.env.DERIV_APP_ID, accountId: process.env.DERIV_REAL_ACCOUNT_ID, accountType: 'real' });
+    const a = await c.connect(); c.close();
+    account = `${a.loginid} (balance ${a.balance} ${a.currency})`;
+  } else account = 'JSE tickets (you place each order with your broker)';
+  const limits = { maxOrderNotional: flags['max-order'] ?? null, maxDailyLoss: flags['max-daily-loss'] ?? null, hours: flags.hours ?? null };
+  console.log(`REAL account: ${account}\nRisk per trade: ${cfg.risk?.maxStakePctPerTrade ?? '?'}% of balance at the stop, daily loss limit ${cfg.risk?.dailyLossLimitPct ?? '?'}%${limits.maxOrderNotional ? `, max stake ${limits.maxOrderNotional}` : ''}${limits.hours ? `, for ${limits.hours}h` : ', until you turn it off'}.`);
+  if (!flags.yes) {
+    if (!process.stdin.isTTY) die('Add --yes to switch to real money without a prompt.');
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const ok = (await rl.question('Trade REAL money on this account? [y/N] ')).trim().toLowerCase();
+    rl.close();
+    if (ok !== 'y' && ok !== 'yes') die('Not switched.');
+  }
+  createArm(id, { ...limits, account });
+  console.log(`${id} is LIVE. Turn it off any time: quantgent live off ${id}. If \`quantgent run\` is running, it switches accounts within a minute.`);
 }
 
 async function doctor() {

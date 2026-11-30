@@ -37,12 +37,16 @@ export async function currentSignal(areas, areaId, symbol, deps = {}) {
   const cfg = areas[areaId];
   if (!cfg) throw new Error(`Unknown area "${areaId}".`);
   if (cfg.kind === 'deriv') {
-    const sym = symbol || cfg.symbol;
-    const strat = CANDLE_STRATEGIES[cfg.strategy];
-    if (!strat) throw new Error(`The configured Deriv strategy "${cfg.strategy}" is a tick strategy; use backtest.`);
-    const candles = (await derivCandles(sym, cfg.granularity, 300, deps)).filter((c) => c.time + cfg.granularity <= Date.now() / 1000);
-    const sig = strat.candleSignal(candles);
-    return { area: areaId, symbol: sym, strategy: cfg.strategy, research: strat.research, asOf: new Date(candles.at(-1).time * 1000).toISOString(), signal: sig ? { type: sig.type, reason: sig.reason, stopDistance: sig.stopDistance } : null, note: sig ? undefined : 'No entry on the latest closed candle (the London breakout only fires 07:00-10:59 UTC).' };
+    const { DERIV_STRATEGIES } = await import('./engine/deriv.js');
+    const bots = (cfg.bots?.length ? cfg.bots : [cfg]).filter((b) => !symbol || b.symbol === symbol);
+    const out = [];
+    for (const bot of bots) {
+      const strat = DERIV_STRATEGIES[bot.strategy], g = bot.granularity || cfg.granularity;
+      const candles = (await derivCandles(bot.symbol, g, 400, deps)).filter((c) => c.time + g <= Date.now() / 1000);
+      const sig = strat.at ? strat.at(candles, candles.length - 1, strat.prepare?.(candles)) : strat.candleSignal(candles);
+      out.push({ symbol: bot.symbol, strategy: bot.strategy, timeframe: `${g / 3600}h`, asOf: new Date(candles.at(-1).time * 1000).toISOString(), signal: sig ? { type: sig.type, reason: sig.reason, stopDistance: sig.stopDistance, rr: sig.rr } : null });
+    }
+    return { area: areaId, bots: out };
   }
   const sym = symbol || cfg.symbols[0];
   const p = { ...DEFAULT_TREND, ...cfg.params };
@@ -56,14 +60,10 @@ export async function runBacktest(areas, areaId, { symbol, csv, years = 8, param
   const cfg = areas[areaId];
   if (!cfg) throw new Error(`Unknown area "${areaId}".`);
   if (cfg.kind === 'deriv') {
-    const sym = symbol || cfg.symbol;
-    if (CANDLE_STRATEGIES[cfg.strategy]) {
-      const candles = await derivCandles(sym, cfg.granularity, Math.min(20000, years * 24 * 250), deps);
-      return { area: areaId, symbol: sym, strategy: cfg.strategy, candles: candles.length, from: new Date(candles[0].time * 1000).toISOString(), result: backtestCandles(candles, CANDLE_STRATEGIES[cfg.strategy]) };
-    }
-    const prices = (await deps.ticks?.(sym)) ?? null;
-    if (!prices) throw new Error('Tick strategies need recorded ticks; pass a JSON price file via the CLI (--ticks file.json).');
-    return { area: areaId, symbol: sym, strategy: cfg.strategy, result: backtestTicks(prices, TICK_STRATEGIES[cfg.strategy]) };
+    const { research } = await import('./backtest/derivlab.js');
+    const bots = cfg.bots?.length ? cfg.bots : [cfg];
+    const symbols = symbol ? [symbol] : [...new Set(bots.map((b) => b.symbol))];
+    return { area: areaId, ...(await research({ symbols, strategies: [...new Set(bots.map((b) => b.strategy))] })) };
   }
   const sym = symbol || cfg.symbols[0];
   const bars = csv ? readBarsCsv(csv) : await makeData(cfg, deps).dailyBars(sym, { limit: Math.round(years * 252) });

@@ -45,6 +45,9 @@ export function buildMcp({ url = DEFAULT_URL, fetch: f = globalThis.fetch, areas
   server.registerTool('backtest', { description: 'Backtest an area on real history and compare with buy-and-hold. Honest verdict included: it will say when the evidence is too thin. Optionally pass a CSV path of daily bars.', inputSchema: { area, symbol: z.string().optional(), csv_path: z.string().optional(), years: z.number().min(1).max(30).optional() } },
     wrap(async ({ area: id, symbol, csv_path, years }) => { const r = await runBacktest(areas, id, { symbol, csv: csv_path, years }); if (r.result?.tradeList) r.result.tradeList = r.result.tradeList.slice(-20); return r; }));
 
+  server.registerTool('research', { description: 'Test Deriv strategies on Deriv multiplier markets with real commission and a random-entry baseline. Slow the first time (Deriv rate-limits history: about a minute per market); cached for 12h after.', inputSchema: { markets: z.array(z.string()).max(40).optional(), strategies: z.array(z.string()).optional(), tf: z.enum(['h1', 'h4']).optional() } },
+    wrap(async ({ markets, strategies, tf }) => { const { research } = await import('./backtest/derivlab.js'); const r = await research({ symbols: markets, strategies, tf }); for (const v of Object.values(r.results)) v.rows = v.rows.filter((x) => x.holdout.n).sort((a, b) => b.holdout.expR - a.holdout.expR).slice(0, 5); return r; }));
+
   server.registerTool('start_area', { description: 'Start an area\'s trading engine (paper unless a human armed it). Requires `quantgent run` to be running.', inputSchema: { area } },
     wrap(async ({ area: id }) => { if (!(await serverUp())) throw new Error('The Quantgent server is not running. Start it with `quantgent run`.'); return api(`/api/areas/${id}/start`, 'POST'); }));
   server.registerTool('stop_area', { description: 'Stop an area\'s engine. Open positions keep their broker-side stops.', inputSchema: { area } },

@@ -100,3 +100,18 @@ test('csv parser reads Yahoo-style files, sorts, de-duplicates and drops bad row
   assert.deepEqual(bars.map((b) => b.date), ['2024-01-02', '2024-01-03']);
   assert.throws(() => parseBarsCsv('a,b\n1,2'), /columns/);
 });
+
+test('Deriv lab: random entries lose about the cost; a stop wider than the multiplier allows is never traded', async () => {
+  const { simulate, runLab, toH4 } = await import('../src/backtest/derivlab.js');
+  const { LAB } = await import('../src/strategies/intraday.js');
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const candles = []; let p = 2000;
+  for (let i = 0; i < 4000; i++) { const o = p; p *= 1 + (rnd() - 0.5) * 0.004; candles.push({ time: 1700000000 + i * 3600, open: o, high: Math.max(o, p) * 1.001, low: Math.min(o, p) * 0.999, close: p }); }
+  const r = runLab([{ sym: 'TEST', costBps: 3, multipliers: [100, 200], candles }], { donchian_trend: LAB.donchian_trend });
+  assert.ok(r.random_baseline.holdout.n > 20);
+  assert.ok(r.random_baseline.holdout.expR < 0.15, 'no skill on a random walk');
+  assert.match(r.donchian_trend.verdict, /loses|break-even|too few|random entries did/);
+  const wide = simulate(candles, { at: (c, i) => (i % 50 ? null : { type: 'MULTUP', stopDistance: c[i].close * 0.02, rr: 1, holdBars: 5 }) }, { costBps: 3, minMult: 100 });
+  assert.equal(wide.length, 0, '2% stop is impossible at x100');
+  assert.equal(toH4(candles.slice(0, 8)).length, 2 + (candles[0].time % 14400 ? 1 : 0));
+});

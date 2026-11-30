@@ -13,7 +13,7 @@ const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.j
 
 async function boot() {
   tmpHome();
-  const sup = new Supervisor({ areas: loadAreas(), store: new Store(), env: {} });
+  const sup = new Supervisor({ areas: loadAreas({ areas: { jse: { enabled: true } } }), store: new Store(), env: {} });
   const server = createServer(sup);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -76,7 +76,7 @@ test('MCP: exposes the read/run/kill tools and NOTHING that arms money, clears a
   tmpHome();
   const c = await mcpClient();
   const names = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['backtest', 'get_signal', 'get_status', 'kill_switch', 'list_areas', 'list_tickets', 'recent_activity', 'start_area', 'stop_area']);
+  assert.deepEqual(names, ['backtest', 'get_signal', 'get_status', 'kill_switch', 'list_areas', 'list_tickets', 'recent_activity', 'research', 'start_area', 'stop_area']);
   for (const bad of ['arm', 'clear_kill', 'place_order', 'submit_order', 'live', 'withdraw']) assert.equal(names.some((n) => n.includes(bad)), false, bad);
 });
 

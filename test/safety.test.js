@@ -43,7 +43,7 @@ test('the arm caps order size below the area cap', () => {
   createArm('us_market', { maxOrderNotional: 300, maxDailyLoss: 100, hours: 1 });
   const r = gate.check(buy({ brokerIsLive: true, notional: 500 }), 10000);
   assert.equal(r.ok, false);
-  assert.match(r.reason, /arm's cap/);
+  assert.match(r.reason, /live cap/);
   disarm();
 });
 
@@ -64,9 +64,16 @@ test('a tampered arm file is rejected', () => {
   disarm();
 });
 
-test('arm limits are validated and hours are capped at a week', () => {
-  assert.throws(() => createArm('jse', { maxOrderNotional: 100, maxDailyLoss: 10, hours: 500 }), /hours/);
-  assert.throws(() => createArm('jse', { maxOrderNotional: -1, maxDailyLoss: 10, hours: 1 }), /maxOrderNotional/);
+test('live switch: caps and expiry are optional, bad values are refused', () => {
+  assert.throws(() => createArm('jse', { maxOrderNotional: -1 }), /maxOrderNotional/);
+  assert.throws(() => createArm('jse', { hours: 0 }), /hours/);
+  const a = createArm('us_market', {});
+  assert.equal(a.expiresAt, null);
+  assert.ok(getArm('us_market', Date.now() + 10 * 365 * 86400_000), 'no expiry means it stays on');
+  const { gate } = mk();
+  assert.equal(gate.check(buy({ brokerIsLive: true, notional: 999 }), 10000).ok, true, 'no extra cap beyond the area cap');
+  assert.equal(gate.check(buy({ brokerIsLive: true, notional: 1001 }), 10000).ok, false, 'the area cap still applies');
+  disarm();
 });
 
 test('kill switch blocks entries but never blocks an exit', () => {

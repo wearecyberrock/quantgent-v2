@@ -4,15 +4,13 @@ import { homePath } from './home.js';
 import { readJson, writeAtomic } from './util.js';
 
 /**
- * Real-money arming. An area trades real money only while it holds a valid, unexpired,
- * signed arm. Arms are created by `quantgent arm` (an interactive terminal command) and
- * nowhere else: the MCP server and the HTTP API have no way to create one. Disarming and
- * the kill switch are always available, because they only reduce risk.
+ * Real-money switch. An area trades real money only while it holds a valid signed arm
+ * (created by `quantgent live on <area>`). The MCP server and the HTTP API cannot create one.
+ * Turning it off and the kill switch are always available.
  *
  * The signing secret is QUANTGENT_ARM_SECRET if set (keep it out of the agents' environment
  * for the strongest separation), otherwise a random key file in the Quantgent home.
  */
-export const MAX_ARM_HOURS = 168;
 const file = () => homePath('arm.json');
 
 function secret() {
@@ -24,11 +22,14 @@ function secret() {
 const sign = (body) => crypto.createHmac('sha256', secret()).update(JSON.stringify(body)).digest('hex');
 const bodyOf = (a) => ({ area: a.area, limits: a.limits, issuedAt: a.issuedAt, expiresAt: a.expiresAt, account: a.account || null });
 
-export function createArm(area, { maxOrderNotional, maxDailyLoss, hours, account = null }, now = Date.now()) {
-  if (!Number.isFinite(maxOrderNotional) || maxOrderNotional <= 0) throw new Error('maxOrderNotional must be a positive number.');
-  if (!Number.isFinite(maxDailyLoss) || maxDailyLoss <= 0) throw new Error('maxDailyLoss must be a positive number.');
-  if (!Number.isFinite(hours) || hours <= 0 || hours > MAX_ARM_HOURS) throw new Error(`hours must be between 0 and ${MAX_ARM_HOURS}.`);
-  const arm = { area, limits: { maxOrderNotional, maxDailyLoss }, issuedAt: now, expiresAt: now + hours * 3600_000, account };
+/**
+ * Switch an area to real money. Caps and expiry are optional: leave them out for no extra cap and no expiry
+ * (the area's own config limits still apply).
+ */
+export function createArm(area, { maxOrderNotional = null, maxDailyLoss = null, hours = null, account = null } = {}, now = Date.now()) {
+  const opt = (v, name) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number (or left out).`); return n; };
+  maxOrderNotional = opt(maxOrderNotional, 'maxOrderNotional'); maxDailyLoss = opt(maxDailyLoss, 'maxDailyLoss'); hours = opt(hours, 'hours');
+  const arm = { area, limits: { maxOrderNotional, maxDailyLoss }, issuedAt: now, expiresAt: hours ? now + hours * 3600_000 : null, account };
   arm.sig = sign(bodyOf(arm));
   const all = readJson(file(), {}) || {};
   all[area] = arm;
@@ -45,7 +46,7 @@ export function getArm(area, now = Date.now()) {
   const want = Buffer.from(sign(bodyOf(a)));
   const have = Buffer.from(a.sig);
   if (want.length !== have.length || !crypto.timingSafeEqual(want, have)) return null;
-  if (!(a.expiresAt > now)) return null;
+  if (a.expiresAt !== null && !(a.expiresAt > now)) return null;
   return a;
 }
 
@@ -56,5 +57,5 @@ export function disarm(area = null) {
 }
 export const armSummary = (area) => {
   const a = getArm(area);
-  return a ? { armed: true, expiresAt: new Date(a.expiresAt).toISOString(), ...a.limits, account: a.account } : { armed: false };
+  return a ? { armed: true, expiresAt: a.expiresAt ? new Date(a.expiresAt).toISOString() : 'never', ...a.limits, account: a.account } : { armed: false };
 };

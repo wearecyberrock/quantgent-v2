@@ -107,10 +107,11 @@ test('multiplier trade on demo: sized inside the risk budget, stop-loss attached
   await trader.trade({ type: 'MULTUP', stopDistance: 10, rr: 2, holdBars: 1, reason: 'test signal' }, 2400);
   const prop = sent.find((m) => m.proposal);
   assert.equal(prop.contract_type, 'MULTUP');
-  assert.ok(prop.amount <= 10, 'stake within the order cap');
+  assert.ok(prop.amount <= 250, 'stake within 25% of the balance');
   assert.ok(prop.limit_order.stop_loss <= prop.amount, 'stop-loss never exceeds the stake');
-  assert.ok(prop.limit_order.stop_loss <= 10 + 1e-9, 'loss at the stop within the 1% risk budget on 1000 (= 10)');
-  assert.ok([50, 100, 150, 200, 250, 500].includes(prop.multiplier));
+  assert.equal(prop.limit_order.stop_loss, 20, 'hitting the stop loses exactly 2% of 1000');
+  assert.equal(prop.limit_order.take_profit, 40, 'target is 2R');
+  assert.ok([100, 200, 300, 500, 800].includes(prop.multiplier));
   assert.equal(sent.filter((m) => m.buy).length, 1);
   assert.equal(gate.risk.trades, 1);
   assert.equal(gate.risk.dayPnl, 4);
@@ -150,7 +151,8 @@ test('armed: a real-account trade goes through, capped by the arm', async () => 
   await client.connect();
   await trader.trade({ type: 'MULTUP', stopDistance: 10, rr: 2, holdBars: 1, reason: 't' }, 2400);
   const prop = sent.find((m) => m.proposal);
-  assert.ok(prop.amount <= 5, 'stake obeys the arm cap of 5');
+  assert.ok(prop.amount <= 5, 'stake obeys the live cap of 5');
+  assert.ok(prop.limit_order.stop_loss <= prop.amount, 'and the stop-loss still fits inside the stake');
   assert.equal(sent.filter((m) => m.buy).length, 1);
   disarm();
 });
@@ -164,4 +166,30 @@ test('a broker error after the buy leaves the order uncertain and trips the kill
   assert.equal(store.uncertain('deriv').length, 1);
   assert.equal(gate.risk.killSwitch, true);
   client.buyAndSettle = orig;
+});
+
+test('sizing: the stop loses exactly the risk budget, uses the smallest workable multiplier, and refuses impossible stops', async () => {
+  const { sizeMultiplier: f } = await import('../src/engine/deriv.js');
+  const M = [100, 200, 300, 500, 800];
+  assert.deepEqual(f({ risk: 20, entry: 2400, stopDistance: 10, rr: 2, multipliers: M, cap: 250 }), { stake: 48, multiplier: 100, stopLoss: 20, takeProfit: 40 });
+  const capped = f({ risk: 20, entry: 2400, stopDistance: 10, rr: 2, multipliers: M, cap: 5 });
+  assert.ok(capped.stake <= 5 && capped.stopLoss <= capped.stake && capped.multiplier * 10 / 2400 <= 1);
+  assert.match(f({ risk: 20, entry: 2400, stopDistance: 40, multipliers: M, cap: 250 }).skip, /wider than Deriv allows/);
+  assert.match(f({ risk: 0.2, entry: 2400, stopDistance: 10, multipliers: M, cap: 250 }).skip, /broker minimum/);
+});
+
+test('a running bot does not block while a trade is open', async () => {
+  const { trader, client } = setup();
+  await client.connect();
+  let release; client.buyAndSettle = () => new Promise((r) => { release = r; });
+  client.history = async () => [{ time: 1, open: 1, high: 1, low: 1, close: 2400 }];
+  client.marketOpen = async () => true;
+  const t0 = Date.now();
+  await trader.poll(Date.now());
+  assert.ok(Date.now() - t0 < 1000, 'poll returned while the contract is still open');
+  for (let k = 0; k < 100 && !release; k++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(trader.busy, true);
+  release({ contractId: 1, profit: 1 });
+  await trader.pending;
+  assert.equal(trader.busy, false);
 });

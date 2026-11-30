@@ -14,6 +14,7 @@ import { RiskEngine } from './risk.js';
  */
 export class Gate {
   constructor({ areaId, config, store, clock = Date.now }) {
+    this.open = 0; // positions open right now across this area's bots
     this.areaId = areaId;
     this.config = config;
     this.store = store;
@@ -30,7 +31,7 @@ export class Gate {
   /** The largest single order allowed right now: the area cap, tightened by the arm's cap when live. Size to this, then check(). */
   orderCap() {
     const arm = getArm(this.areaId, this.clock());
-    return Math.min(this.config.maxOrderNotional ?? Infinity, arm ? arm.limits.maxOrderNotional : Infinity);
+    return Math.min(this.config.maxOrderNotional ?? Infinity, arm?.limits.maxOrderNotional ?? Infinity);
   }
   persist() {
     this.store.area(this.areaId).risk = { paper: this.engines.paper.exportState(), live: this.engines.live.exportState() };
@@ -70,8 +71,8 @@ export class Gate {
     if (Number.isFinite(cap) && order.notional > cap + 1e-9) return deny(`Order ${order.notional} exceeds this area's cap of ${cap}.`);
     if (live) {
       const arm = getArm(this.areaId, this.clock());
-      if (order.notional > arm.limits.maxOrderNotional + 1e-9) return deny(`Order ${order.notional} exceeds the arm's cap of ${arm.limits.maxOrderNotional}.`);
-      if (-this.risk.dayPnl >= arm.limits.maxDailyLoss) return deny(`The arm's daily loss limit (${arm.limits.maxDailyLoss}) is reached.`);
+      if (arm.limits.maxOrderNotional != null && order.notional > arm.limits.maxOrderNotional + 1e-9) return deny(`Order ${order.notional} exceeds the live cap of ${arm.limits.maxOrderNotional}.`);
+      if (arm.limits.maxDailyLoss != null && -this.risk.dayPnl >= arm.limits.maxDailyLoss) return deny(`The live daily loss limit (${arm.limits.maxDailyLoss}) is reached.`);
       const pending = this.store.uncertain(this.areaId);
       if (pending.length) return deny(`${pending.length} earlier order(s) have no recorded result. Reconcile them before trading live (quantgent reconcile).`);
     }
