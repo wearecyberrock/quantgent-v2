@@ -6,10 +6,13 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [RELEASE]
+    paths: [RELEASE, .github/workflows/desktop.yml]
     tags: ['v*']
 permissions:
   contents: write
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     strategy:

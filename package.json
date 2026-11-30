@@ -14,9 +14,9 @@
     "start": "node bin/quantgent.js run",
     "mcp": "node bin/quantgent.js mcp",
     "desktop": "node scripts/icon.mjs && electron .",
-    "dist:linux": "node scripts/icon.mjs && electron-builder --linux AppImage",
-    "dist:win": "node scripts/icon.mjs && electron-builder --win",
-    "dist:mac": "node scripts/icon.mjs && electron-builder --mac"
+    "dist:linux": "node scripts/icon.mjs && electron-builder --linux AppImage --publish never",
+    "dist:win": "node scripts/icon.mjs && electron-builder --win --publish never",
+    "dist:mac": "node scripts/icon.mjs && electron-builder --mac --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
