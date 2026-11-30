@@ -92,7 +92,7 @@ test('MCP: exposes the read/run/kill tools and NOTHING that arms money, clears a
   tmpHome();
   const c = await mcpClient();
   const names = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['backtest', 'get_signal', 'get_status', 'kill_switch', 'list_areas', 'list_tickets', 'recent_activity', 'research', 'start_area', 'stop_area']);
+  assert.deepEqual(names, ['backtest', 'copilot_status', 'get_account', 'get_signal', 'get_status', 'kill_switch', 'list_areas', 'list_tickets', 'recent_activity', 'research', 'start_area', 'stop_area']);
   for (const bad of ['arm', 'clear_kill', 'place_order', 'submit_order', 'live', 'withdraw']) assert.equal(names.some((n) => n.includes(bad)), false, bad);
 });
 

@@ -1,6 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod/v4';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { askJSON } from '../ai/providers.js';
 
 /**
  * The AI layer: Claude reads the raw candles, the swing structure, every pattern the engine found and each
@@ -9,10 +8,9 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
  * key levels, and labels on the patterns that matter. Every drawing it returns is checked against the
  * actual price and time range before it reaches the chart.
  *
- * Needs ANTHROPIC_API_KEY (or an `ant auth login` profile). Model: QUANTGENT_AI_MODEL, default claude-opus-5-5.
+ * Works with Claude (API key), Antigravity models through Assimilis, or a ChatGPT plan through Codex: src/ai/providers.js.
  */
 export const DEFAULT_MODEL = process.env.QUANTGENT_AI_MODEL || 'claude-opus-5-5';
-const FALLBACK_MODEL = 'claude-opus-4-8';
 
 const Drawing = z.object({
   kind: z.enum(['zone', 'line', 'level', 'label']),
@@ -88,32 +86,14 @@ export function validateDrawings(drawings, candles) {
 
 const cache = new Map();
 
-/** Ask Claude to read and mark up the chart. Returns { bias, read, plan, drawings, model } or { error }. */
-export async function aiRead(chart, { client = null, model = DEFAULT_MODEL, force = false } = {}) {
-  const key = `${chart.symbol}|${chart.tf}|${chart.candles.at(-1).time}`;
+/** Ask the configured AI (Claude, Antigravity via Assimilis, or ChatGPT via Codex) to read and mark up the chart. */
+export async function aiRead(chart, { client = null, model = null, provider = null, force = false, deps = {} } = {}) {
+  const key = `${chart.symbol}|${chart.tf}|${chart.candles.at(-1).time}|${provider || ''}|${model || ''}`;
   if (!force && cache.has(key)) return cache.get(key);
-  let anthropic = client;
-  try { anthropic ||= new Anthropic(); } catch (e) { return { error: 'AI is off: set ANTHROPIC_API_KEY in ~/.quantgent/.env (or log in with `ant auth login`).' }; }
-  const brief = chartBrief(chart);
-  const ask = (m) => anthropic.messages.parse({
-    model: m,
-    max_tokens: 16000,
-    output_config: { effort: 'medium', format: zodOutputFormat(Reading) },
-    system: SYSTEM,
-    messages: [{ role: 'user', content: `Mark up this chart.\n\n${JSON.stringify(brief)}` }],
-  });
   try {
-    let res = await ask(model);
-    if (res.stop_reason === 'refusal' && model !== FALLBACK_MODEL) res = await ask(FALLBACK_MODEL); // declined: try once on the fallback model
-    if (res.stop_reason === 'refusal') return { error: 'The AI declined to read this chart.' };
-    if (!res.parsed_output) return { error: `The AI reply could not be read (stop: ${res.stop_reason}).` };
-    const out = { ...res.parsed_output, drawings: validateDrawings(res.parsed_output.drawings, chart.candles), model: res.model, at: new Date().toISOString() };
+    const r = await askJSON({ system: SYSTEM, user: `Mark up this chart.\n\n${JSON.stringify(chartBrief(chart))}`, schema: Reading, provider: provider || (client ? 'anthropic' : null), model: model || (client ? DEFAULT_MODEL : null), deps: { ...deps, anthropic: client || deps.anthropic } });
+    const out = { ...r.data, drawings: validateDrawings(r.data.drawings, chart.candles), model: r.model, provider: r.provider, at: new Date().toISOString() };
     cache.set(key, out);
     return out;
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) return { error: 'AI is off: the Anthropic API key was rejected.' };
-    if (e instanceof Anthropic.RateLimitError) return { error: 'The AI is rate-limited right now; try again in a minute.' };
-    if (e instanceof Anthropic.APIError) return { error: `AI request failed (${e.status}): ${e.message}` };
-    return { error: `AI request failed: ${e.message}` };
-  }
+  } catch (e) { return { error: e.message }; }
 }

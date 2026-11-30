@@ -11,6 +11,59 @@ A trading bot with a web dashboard and four modes:
 
 It runs on your computer or your VPS, has an MCP server so your agents can run it, and starts on demo/paper.
 
+## Desktop app
+
+Download from the repository's Releases (or build it yourself, below):
+
+- **Windows:** `Quantgent-<version>-win.zip`: unzip, run `Quantgent.exe`. (An installer `.exe` is built by the
+  `desktop` GitHub workflow on Windows.)
+- **Mac:** `.dmg` from the `desktop` workflow (built on a Mac; unsigned, so right-click -> Open the first time).
+- **Linux:** `Quantgent-<version>.AppImage`.
+
+The app runs the trading engine inside it and opens the website in its own window, already connected. Close the
+window while a bot is running and it keeps trading from the tray icon; **Quit** in the tray stops everything.
+Only one copy runs at a time. Everything is set up in **Settings** (the sliders icon): keys, AI, co-pilot.
+
+Build it yourself: `npm install`, then `npm run desktop` (run), `npm run dist:win`, `npm run dist:mac` or
+`npm run dist:linux` (Windows installers need Windows or Wine; Mac builds need a Mac).
+
+## Your money on screen
+
+Under the price: **balance**, **today**, **total profit/loss**, **win rate**, **open positions**. Below the chart:
+
+- **Open positions:** market, buy or sell, stake and multiplier (or shares), entry, stop, target, money at risk,
+  when it closes, and whether the strategy, the AI or both opened it. Entry, stop and target are also drawn on the chart.
+- **Trades:** every closed trade with entry -> exit, stake, profit/loss, result in R (multiples of the money risked)
+  and its source. Stock modes list their orders (shares, price, stop, reason).
+
+## AI: Claude, Antigravity or ChatGPT
+
+Pick in Settings -> AI (and press **Test the AI**):
+
+| Choice | What you need |
+|---|---|
+| **Claude** | an Anthropic API key |
+| **Antigravity / any Assimilis model** | Assimilis running on the same computer with your Antigravity login. Quantgent finds its key by itself. Models like `@antigravity:gemini-4-argon-high`, `@antigravity:claude-opus-5-5-high`, or your ChatGPT plan through Hermes (`@openai-codex:...`), or `auto`. |
+| **ChatGPT subscription** | the Codex CLI: `npm i -g @openai/codex`, then `codex login` with your ChatGPT account |
+
+The same AI reads and draws on the chart and runs the co-pilot.
+
+## The AI co-pilot (Deriv)
+
+When a bot's strategy fires, the co-pilot checks whether the signal and the chart **line up**: the structure, the
+zones near price, and the patterns that have a decent record on that market. Settings -> AI co-pilot:
+
+- **Off**: strategies trade alone.
+- **Advise**: it says what it thinks (shown under the bot line) and changes nothing.
+- **Confirm**: a trade only goes ahead if it agrees. It may adjust the stop (0.75x-1.5x) and the target (1R-3R).
+- **Autonomous**: confirm, and it may open its own trades when structure and well-recorded patterns clearly agree
+  (confidence 0.65 or more).
+
+It never sets the trade size: your risk per trade and the safety gate always do. If the AI can't be reached, the
+strategy trades alone (or skips, if you choose). **Scorecard:** every signal it skips is followed on the chart to see
+what it would have done, so the co-pilot line shows "trades it approved +xR · signals it skipped would have made yR".
+If skipped signals would have made money, the co-pilot is hurting, and you will see it.
+
 ## The chart
 
 Every mode opens on a TradingView chart of its market, marked up the way a trader marks a chart:
@@ -125,11 +178,13 @@ a Deriv trade hits its stop. Stock modes put about 95% of the account to work, s
 | `kill` / `clear-kill <mode>` | stop new trades / allow them again |
 | `tickets`, `fill <id> <price>` | JSE orders to place and confirming them |
 | `mcp` | MCP server for agents |
+| `npm run desktop` | the desktop app |
 
 ## Agents (MCP)
 
 `claude mcp add quantgent -- node /path/to/quantgent-v2/bin/quantgent.js mcp` (Codex and Assimilis: same command).
-Tools: status, signals, research, backtest, start/stop a mode, kill switch, activity, JSE tickets.
+Tools: status, account (balance, positions, trades), co-pilot status, signals, research, backtest, start/stop a
+mode, kill switch, activity, JSE tickets. Agents cannot change settings or switch to real money.
 
 ## Run 24/7
 
@@ -139,7 +194,7 @@ so for US modes a computer you can log in from is easiest.
 
 ## Tested
 
-74 automated tests: every mode's order flow against fake brokers (Deriv, IBKR including its "are you sure?"
+83 automated tests: every mode's order flow against fake brokers (Deriv, IBKR including its "are you sure?"
 confirmations, Alpaca, JSE tickets), sizing, demo/real mismatch refusal, kill switch, crash recovery, the API, the
 MCP server. Live: Deriv's public data, market list, real fees and the research; the S&P 500 history test; the
 dashboard opened in Chromium (desktop and phone). **Not run with real accounts**: your Deriv token, IBKR login and JSE

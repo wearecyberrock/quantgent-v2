@@ -56,6 +56,11 @@ export function buildMcp({ url = DEFAULT_URL, fetch: f = globalThis.fetch, areas
   server.registerTool('kill_switch', { description: 'EMERGENCY: stop all new entries in one area, or in every area if none is given. Exits stay allowed. Only a human can clear it (`quantgent clear-kill`).', inputSchema: { area: area.optional(), reason: z.string().max(200).optional() } },
     wrap(async ({ area: id, reason }) => (await serverUp()) ? api('/api/kill', 'POST', { area: id, reason: reason || 'agent via MCP' }) : { areas: offline().kill(id || null, reason || 'agent via MCP (server offline)') }));
 
+  server.registerTool('get_account', { description: 'Money for one area: balance, open positions (entry, stop, target, stake), trade history with profit/loss and R, and totals (today, total, win rate). Requires `quantgent run` (or the desktop app) to be running.', inputSchema: { area } },
+    wrap(async ({ area: id }) => { if (!(await serverUp())) throw new Error('Quantgent is not running. Start the desktop app or `quantgent run`.'); const a = await api(`/api/account/${id}`); a.trades = (a.trades || []).slice(0, 30); a.orders = (a.orders || []).slice(0, 30); return a; }));
+  server.registerTool('copilot_status', { description: 'The AI co-pilot: its mode, which AI it uses, recent decisions with reasons, and its scorecard (trades it approved vs signals it skipped and what they would have done).', inputSchema: {} },
+    wrap(async () => { if (!(await serverUp())) throw new Error('Quantgent is not running.'); return api('/api/copilot'); }));
+
   server.registerTool('recent_activity', { description: 'The audit log: orders, denials, kills, errors. Newest last.', inputSchema: { limit: z.number().int().min(1).max(200).optional() } },
     wrap(async ({ limit }) => (await serverUp()) ? (await api(`/api/audit?limit=${limit || 30}`)).events : offline().store.tail(limit || 30)));
 

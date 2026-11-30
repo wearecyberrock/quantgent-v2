@@ -33,3 +33,9 @@ Not taken: the V1 UI, the 170-pattern confluence engine, the XML bot runner, the
 - Charts: TradingView Lightweight Charts 5 (Apache-2.0, npm `lightweight-charts`), served from `node_modules`; the
   attribution link to TradingView is kept on the page as its licence asks.
 - AI layer: Anthropic SDK (`@anthropic-ai/sdk`, MIT), Claude Opus 5.5 with structured JSON output.
+
+## AI providers and desktop
+- Assimilis provider: Assimilis V2's loopback OpenAI-compatible endpoint (`/api/public/assimilis/v1`, see
+  `server/api/assimilis_provider.py` in the Assimilis repo), used with its provider key file.
+- Codex: OpenAI's Codex CLI (`codex exec --output-schema ... -o ...`), run read-only and ephemeral.
+- Desktop: Electron (MIT) and electron-builder (MIT). The icon is drawn by `scripts/icon.mjs` at build time.

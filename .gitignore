@@ -4,3 +4,5 @@ node_modules/
 .quantgent/
 coverage/
 research/data/
+dist/
+build/

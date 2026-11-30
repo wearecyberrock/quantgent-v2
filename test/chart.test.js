@@ -93,5 +93,5 @@ test('AI read: a declined request is retried once on the fallback model; a bad k
   assert.deepEqual(models, ['claude-opus-5-5', 'claude-opus-4-8']);
   assert.equal(r.read, 'Range.');
   const bad = new Anthropic({ apiKey: 'bad', maxRetries: 0, fetch: async () => new Response(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid' } }), { status: 401, headers: { 'content-type': 'application/json' } }) });
-  assert.match((await aiRead(c, { client: bad, force: true })).error, /key was rejected/);
+  assert.match((await aiRead(c, { client: bad, force: true })).error, /missing or was rejected/);
 });

@@ -113,6 +113,11 @@ const VERDICT_TEXT = {
 /** Everything the chart needs, in one object. */
 export async function buildChart(areas, areaId, { symbol, tf, deps } = {}) {
   const data = await loadCandles(areas, areaId, { symbol, tf, deps });
+  return { area: areaId, ...chartFromCandles(data) };
+}
+
+/** The same, from candles already in hand (the trading bots use this so they never fetch twice). */
+export function chartFromCandles(data) {
   if (data.candles.length < 60) throw new Error(`Only ${data.candles.length} candles for ${data.symbol}; need at least 60.`);
   const now = analyze(data.candles.slice(-600), data.symbol);
   const ev = evidenceFor(data.candles, data.symbol, data.tf);
@@ -126,7 +131,7 @@ export async function buildChart(areas, areaId, { symbol, tf, deps } = {}) {
     } : null };
   });
   return {
-    area: areaId, symbol: data.symbol, tf: data.tf, source: data.source, candles: data.candles,
+    symbol: data.symbol, tf: data.tf, source: data.source, candles: data.candles,
     price: now.price, atr: now.atr, catalogSize: now.catalogSize, categories: PATTERN_CATEGORIES, indicators: now.indicators,
     patterns, evidence: { horizonBars: ev.horizon, bars: ev.bars, baselineUpPct: ev.baselineUp == null ? null : Math.round(ev.baselineUp * 100), summary: ev.summary, error: ev.error },
   };

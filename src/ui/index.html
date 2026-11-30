@@ -77,6 +77,25 @@ h3{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
 .ticket .grow{flex:1}
 .ticket input{width:120px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:5px 8px;font:inherit}
 .err{color:var(--down);font-size:13.5px}
+.money{display:flex;flex-wrap:wrap;gap:6px 26px;padding:2px 0 14px;font-size:13px;color:var(--faint)}
+.money b{display:block;font-size:17px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.section{padding:30px 0 6px;border-bottom:1px solid var(--line)}
+.rows{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+.rows th{font-weight:500;color:var(--faint);text-align:left;font-size:12px;padding:0 10px 8px 0;white-space:nowrap}
+.rows td{padding:9px 10px 9px 0;border-top:1px solid var(--line);vertical-align:top}
+.rows td.num,.rows th.num{text-align:right}
+.tag{font-size:11.5px;padding:1px 7px;border-radius:999px;background:var(--hover);color:var(--soft);white-space:nowrap}
+.tag.ai{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.scroll{overflow-x:auto}
+.copilot{font-size:14px;color:var(--soft);padding:16px 0 0}
+.sheet .box{max-height:88vh;overflow:auto;max-width:560px}
+.field{display:grid;gap:4px;margin:0 0 12px}
+.field label{font-size:12.5px;color:var(--soft)}
+.field input,.field select{width:100%;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;padding:9px 12px;font:inherit;margin:0}
+.field select{background-image:none;appearance:auto}
+.group{border-top:1px solid var(--line);padding:16px 0 4px}
+.group h4{margin:0 0 10px;font-size:13px;font-weight:600}
+.hint{font-size:12px;color:var(--faint);margin:-6px 0 10px}
 footer{padding:28px 0 60px;font-size:12px;color:var(--faint)}
 footer a{color:inherit}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.28);display:none;place-items:center;z-index:20;padding:20px}
@@ -105,6 +124,7 @@ footer a{color:inherit}
     </div>
     <div class="tfs" id="tfs" role="group" aria-label="Timeframe"></div>
   </div>
+  <div class="money" id="money"></div>
   <div class="layers" id="layers" role="group" aria-label="Chart layers"></div>
   <div id="chart"><div class="loading" id="loading">Loading chart…</div></div>
   <div class="legend" id="legend"></div>
@@ -118,17 +138,24 @@ footer a{color:inherit}
     </div>
   </section>
 
+  <section class="section" id="positionsSec"><h3>Open positions</h3><div class="scroll" id="positions"></div></section>
+  <section class="section" id="tradesSec"><h3 id="tradesTitle">Trades</h3><div class="scroll" id="trades"></div></section>
   <section class="bot" id="bot"></section>
+  <div class="copilot" id="copilot"></div>
   <section class="tickets" id="tickets" hidden></section>
   <p class="why" id="why"></p>
   <footer>Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>. Patterns: 171 detectors, each shown with its own record on this market. History, not a forecast; no result is guaranteed.</footer>
 </main>
 
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"><div class="box">
-  <h2 id="sheetTitle">Connect</h2>
-  <div class="note">Paste <code>~/.quantgent/admin.token</code> for full control (including real money), or <code>api.token</code> to view, start and stop.</div>
-  <input id="tok" type="password" placeholder="Token" autocomplete="off">
-  <div class="row"><button class="btn red" id="killAll">Stop all new trades</button><button class="btn" id="closeSheet">Close</button><button class="btn dark" id="saveTok">Connect</button></div>
+  <h2 id="sheetTitle">Settings</h2>
+  <div class="group" style="border:0;padding-top:4px">
+    <div class="field"><label for="tok">Access token</label><input id="tok" type="password" placeholder="admin.token for full control" autocomplete="off"></div>
+    <div class="hint">The desktop app connects by itself. In a browser, paste <code>~/.quantgent/admin.token</code>.</div>
+  </div>
+  <div id="setForm"></div>
+  <div class="row" style="margin-top:8px"><button class="btn red" id="killAll">Stop all new trades</button><button class="btn" id="closeSheet">Close</button><button class="btn dark" id="saveTok">Save</button></div>
+  <p class="note" id="setMsg"></p>
 </div></div>
 
 <script src="/vendor/lightweight-charts.js"></script>
@@ -139,6 +166,8 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('qg.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('qg.' + k, JSON.stringify(v)); } catch {} } };
 
+// The desktop app opens the page with #token=…: keep it for this session and remove it from the address bar.
+(() => { const m = /[#&]token=([\w-]+)/.exec(location.hash); if (m) { try { sessionStorage.setItem('qgt', m[1]); } catch {} history.replaceState(null, '', location.pathname); } })();
 const S = {
   tok: (() => { try { return sessionStorage.getItem('qgt') || ''; } catch { return ''; } })(),
   area: store.get('area', 'deriv'), sym: store.get('sym', {}), tf: store.get('tf', '1h'),
@@ -332,7 +361,7 @@ const pretty = (s) => String(s).replace(/^frxXAUUSD$/, 'Gold XAU/USD').replace(/
 
 function renderTop() {
   $('#modes').innerHTML = S.areas.map((a) => `<button data-area="${a.id}" aria-current="${a.id === S.area}">${esc(MODE_NAMES[a.id] || a.label)}</button>`).join('');
-  document.querySelectorAll('[data-area]').forEach((b) => (b.onclick = () => { S.area = b.dataset.area; store.set('area', S.area); S.sel = null; S.showAll = false; renderAll(); loadChart(); }));
+  document.querySelectorAll('[data-area]').forEach((b) => (b.onclick = () => { S.area = b.dataset.area; store.set('area', S.area); S.sel = null; S.showAll = false; S.account = null; renderAll(); loadChart(); refreshAccount(); }));
   const st = S.status.find((x) => x.id === S.area) || {};
   const live = st.mode === 'live';
   $('#state').innerHTML = S.tok && S.status.length ? `<span class="dot ${live ? 'live' : st.running ? 'run' : ''}"></span><span class="txt">${live ? 'Live' : 'Demo'} · ${st.running ? 'running' : 'stopped'}</span>` : '<span class="dot"></span><span class="txt">Not connected</span>';
@@ -426,12 +455,130 @@ function frame() {
   }
   chart.timeScale().setVisibleLogicalRange({ from, to: n + 8 });
 }
-function renderAll() { renderTop(); renderHead(); renderPrice(); renderRead(); renderPatterns(); renderBot(); }
+/* ---------------- money: balance, positions, trades ---------------- */
+const fmtMoney = (v, cur) => (v == null || !isFinite(v) ? '—' : `${v < 0 ? '−' : ''}${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur || ''}`.trim());
+const signed = (v, cur) => (v == null ? '—' : `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '+' : ''}${fmtMoney(v, cur).replace('−', '-')}</span>`);
+const fmtPx = (v) => (v == null || !isFinite(v) ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: v < 10 ? 5 : 2 }));
+const when = (t) => (t ? new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const SRC = { strategy: ['Strategy', ''], 'strategy+ai': ['Strategy + AI', 'ai'], ai: ['AI', 'ai'] };
+function renderMoney() {
+  const m = S.account, a = area();
+  if (!m || !S.tok) { $('#money').innerHTML = ''; return; }
+  const s = m.stats || {};
+  const cells = [
+    [m.connected ? (m.mode === 'live' ? 'Balance' : 'Demo balance') : 'Balance', m.connected ? fmtMoney(m.equity ?? m.balance, m.currency) : (m.error ? 'not connected' : 'connect a broker')],
+    ['Today', signed(s.todayPnl ?? 0, m.currency)],
+    [`Total (${s.trades || 0} trades)`, signed(s.totalPnl ?? 0, m.currency)],
+    ['Win rate', s.winRatePct == null ? '—' : s.winRatePct + '%'],
+    ['Open', String(m.positions?.length || 0)],
+  ];
+  $('#money').innerHTML = cells.map(([k, v]) => `<span>${esc(k)}<b>${v}</b></span>`).join('');
+}
+function renderPositions() {
+  const m = S.account, el = $('#positions');
+  if (!m) { $('#positionsSec').hidden = true; return; }
+  $('#positionsSec').hidden = false;
+  const ps = m.positions || [];
+  if (!ps.length) { el.innerHTML = `<p class="note">No open positions${m.error ? ' · ' + esc(m.error) : ''}.</p>`; return; }
+  if (area().kind === 'deriv') {
+    el.innerHTML = `<table class="rows"><tr><th>Market</th><th>Side</th><th class="num">Stake</th><th class="num">Entry</th><th class="num">Stop</th><th class="num">Target</th><th class="num">At risk</th><th>Closes by</th><th>From</th></tr>${ps.map((p) => `<tr><td>${esc(pretty(p.symbol))}</td><td class="${p.side === 'buy' ? 'up' : 'down'}">${p.side === 'buy' ? 'Buy (up)' : 'Sell (down)'}</td><td class="num">${fmtMoney(p.stake, m.currency)}${p.multiplier ? ` <span class="faint">x${p.multiplier}</span>` : ''}</td><td class="num">${fmtPx(p.entry)}</td><td class="num down">${fmtPx(p.stopPrice)}</td><td class="num up">${fmtPx(p.targetPrice)}</td><td class="num">${fmtMoney(p.stopLoss, m.currency)}</td><td>${when(p.closeBy)}</td><td><span class="tag ${SRC[p.source]?.[1] || ''}" title="${esc(p.reason)}">${SRC[p.source]?.[0] || 'Strategy'}</span></td></tr>`).join('')}</table>`;
+  } else {
+    el.innerHTML = `<table class="rows"><tr><th>Stock</th><th class="num">Shares</th><th class="num">Avg price</th><th class="num">Value</th><th class="num">Profit / loss</th></tr>${ps.map((p) => `<tr><td>${esc(p.symbol)}</td><td class="num">${esc(p.qty)}</td><td class="num">${fmtPx(p.entry)}</td><td class="num">${fmtMoney(p.value, m.currency)}</td><td class="num">${p.pnl == null ? '—' : signed(p.pnl, m.currency)}</td></tr>`).join('')}</table>`;
+  }
+}
+function renderTrades() {
+  const m = S.account, el = $('#trades');
+  if (!m) { $('#tradesSec').hidden = true; return; }
+  $('#tradesSec').hidden = false;
+  if (area().kind === 'deriv') {
+    const ts = (m.trades || []).slice(0, S.allTrades ? 200 : 12);
+    $('#tradesTitle').textContent = `Trades · ${m.trades?.length || 0}`;
+    el.innerHTML = ts.length ? `<table class="rows"><tr><th>Closed</th><th>Market</th><th>Side</th><th class="num">Stake</th><th class="num">Entry → exit</th><th class="num">Profit / loss</th><th class="num">R</th><th>From</th></tr>${ts.map((t) => `<tr title="${esc(t.reason)}"><td>${when(t.closed)}${t.live ? ' <span class="tag" style="color:var(--down)">real</span>' : ''}</td><td>${esc(pretty(t.symbol || ''))}</td><td class="${t.side === 'sell' ? 'down' : 'up'}">${t.side === 'sell' ? 'Sell' : t.side === 'buy' ? 'Buy' : '—'}</td><td class="num">${fmtMoney(t.stake, m.currency)}</td><td class="num">${fmtPx(t.entry)} → ${fmtPx(t.exit)}</td><td class="num">${signed(t.profit, m.currency)}</td><td class="num">${t.r == null ? '—' : (t.r >= 0 ? '+' : '') + t.r}</td><td><span class="tag ${SRC[t.source]?.[1] || ''}">${SRC[t.source]?.[0] || 'Strategy'}</span></td></tr>`).join('')}</table>${(m.trades?.length || 0) > 12 ? `<button class="link" id="allTrades">${S.allTrades ? 'Show fewer' : 'Show all'}</button>` : ''}` : '<p class="note">No trades yet. When the bot trades, each one appears here with its entry, exit and result.</p>';
+    if ($('#allTrades')) $('#allTrades').onclick = () => { S.allTrades = !S.allTrades; renderTrades(); };
+  } else {
+    const os = (m.orders || []).slice(0, 20);
+    $('#tradesTitle').textContent = `Orders · ${m.orders?.length || 0}`;
+    el.innerHTML = os.length ? `<table class="rows"><tr><th>Time</th><th>Stock</th><th>Side</th><th class="num">Shares</th><th class="num">Price</th><th class="num">Stop</th><th>Why</th></tr>${os.map((o) => `<tr><td>${when(o.time)}${o.live ? ' <span class="tag" style="color:var(--down)">real</span>' : ''}</td><td>${esc(o.symbol)}</td><td class="${o.side === 'sell' ? 'down' : 'up'}">${esc(o.side || o.kind)}</td><td class="num">${esc(o.qty ?? '—')}</td><td class="num">${fmtPx(o.price)}</td><td class="num">${fmtPx(o.stopPrice)}</td><td class="note">${esc(o.reason)}</td></tr>`).join('')}</table>` : '<p class="note">No orders yet.</p>';
+  }
+}
+let posLines = [];
+function drawPositionLines() {
+  for (const l of posLines) { try { candleSeries.removePriceLine(l); } catch {} }
+  posLines = [];
+  if (!S.chart || !S.account) return;
+  for (const p of S.account.positions || []) {
+    if (p.symbol !== S.chart.symbol) continue;
+    const add = (price, color, title, style = 0) => { if (isFinite(price)) posLines.push(candleSeries.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title })); };
+    add(p.entry, css('--accent'), `${p.side === 'sell' ? 'Sold' : 'Bought'} ${p.stake ? fmtMoney(p.stake) : p.qty || ''}`.trim());
+    add(p.stopPrice, css('--down'), 'Stop', 2);
+    add(p.targetPrice, css('--up'), 'Target', 2);
+  }
+}
+function renderCopilot() {
+  const el = $('#copilot'), c = S.copilot;
+  if (!el) return;
+  if (!c || area()?.kind !== 'deriv') { el.innerHTML = ''; return; }
+  const sc = c.score || {}, last = (c.recent || []).find((e) => e.type === 'ai-decision');
+  const name = { off: 'off', advise: 'advising', confirm: 'confirming each trade', autonomous: 'trading on its own too' }[c.mode] || c.mode;
+  const prov = { anthropic: 'Claude', assimilis: 'Assimilis', codex: 'ChatGPT (Codex)' }[c.provider] || c.provider;
+  el.innerHTML = `<strong>AI co-pilot</strong> · ${esc(name)}${c.mode !== 'off' ? ` · ${esc(prov)} ${esc(c.model || '')}` : ''} · <button class="link" id="cpSet">${c.mode === 'off' ? 'Turn on' : 'Change'}</button>`
+    + (c.mode !== 'off' && sc.decisions ? `<br><span class="note">${sc.decisions} decisions · trades it approved ${sc.aiApproved.trades ? `${sc.aiApproved.totalR >= 0 ? '+' : ''}${sc.aiApproved.totalR}R` : '—'} · signals it skipped would have made ${sc.aiSkippedWouldHave.trades ? `${sc.aiSkippedWouldHave.totalR >= 0 ? '+' : ''}${sc.aiSkippedWouldHave.totalR}R` : '—'}${sc.aiOwn.trades ? ` · its own trades ${sc.aiOwn.totalR >= 0 ? '+' : ''}${sc.aiOwn.totalR}R` : ''}</span>` : '')
+    + (last ? `<br><span class="note">Last: ${esc(last.action)}${last.alignment ? ' (' + esc(last.alignment) + ')' : ''}: ${esc(last.reason)}</span>` : '');
+  $('#cpSet').onclick = openSheet;
+}
+async function refreshAccount() {
+  if (!S.tok || !S.areas.length) return;
+  try { S.account = await api('/api/account/' + S.area); } catch (e) { S.account = { error: e.message, positions: [], trades: [], orders: [], stats: {} }; }
+  try { S.copilot = area()?.kind === 'deriv' ? await api('/api/copilot') : null; } catch { S.copilot = null; }
+  renderMoney(); renderPositions(); renderTrades(); renderCopilot(); drawPositionLines();
+}
+
+/* ---------------- settings ---------------- */
+const FIELDS = [
+  ['AI', [['ai.provider', 'Which AI reads charts and checks trades', 'select', [['anthropic', 'Claude (Anthropic API key)'], ['assimilis', 'Antigravity / any Assimilis model'], ['codex', 'ChatGPT subscription (Codex CLI)']]],
+    ['ai.model', 'Model', 'model'], ['keys.ANTHROPIC_API_KEY', 'Anthropic API key (only for Claude)', 'secret'], ['keys.ASSIMILIS_PROVIDER_KEY', 'Assimilis key (found automatically when Assimilis runs on this computer)', 'secret'], ['keys.CODEX_BIN', 'Codex program path (leave empty if `codex` is installed)', 'text']]],
+  ['AI co-pilot (Deriv)', [['copilot.mode', 'What the AI may do', 'select', [['off', 'Off: strategies trade alone'], ['advise', 'Advise: comment only, change nothing'], ['confirm', 'Confirm: a trade needs its yes; it may adjust stop and target'], ['autonomous', 'Autonomous: confirm, and open its own trades']]],
+    ['copilot.onError', 'If the AI cannot be reached', 'select', [['trade', 'Let the strategy trade alone'], ['skip', 'Skip the trade']]]]],
+  ['Deriv', [['keys.DERIV_TOKEN', 'API token (Trade scope only)', 'secret'], ['keys.DERIV_APP_ID', 'App ID', 'text'], ['keys.DERIV_DEMO_ACCOUNT_ID', 'Demo account ID (VRTC…)', 'text'], ['keys.DERIV_REAL_ACCOUNT_ID', 'Real account ID (CR…)', 'text']]],
+  ['US stocks', [['keys.QUANTGENT_US_BROKER', 'Broker: ibkr (works from Jamaica) or alpaca (US residents)', 'text'], ['keys.IBKR_GATEWAY_URL', 'IBKR gateway address (default https://localhost:5000/v1/api)', 'text'], ['keys.IBKR_ACCOUNT_ID', 'IBKR account (optional)', 'text']]],
+  ['Jamaica stocks', [['keys.TWELVEDATA_KEY', 'Twelve Data key for JSE prices (or put CSV files in ~/.quantgent/data/jse)', 'secret']]],
+];
+async function renderSettings() {
+  const el = $('#setForm');
+  if (!S.tok) { el.innerHTML = ''; return; }
+  let st; try { st = await api('/api/settings'); } catch (e) { el.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  S.settings = st;
+  const val = (path) => { const [g, k] = path.split('.'); return g === 'keys' ? st.keys[k] : st[g]?.[k] ?? ''; };
+  el.innerHTML = FIELDS.map(([title, fs]) => `<div class="group"><h4>${esc(title)}</h4>${fs.map(([path, label, kind, opts]) => {
+    const id = 'f_' + path.replace('.', '_'), v = val(path);
+    if (kind === 'select') return `<div class="field"><label for="${id}">${esc(label)}</label><select id="${id}" data-path="${path}" ${st.admin ? '' : 'disabled'}>${opts.map(([o, t]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
+    if (kind === 'secret') return `<div class="field"><label for="${id}">${esc(label)}</label><input id="${id}" type="password" data-path="${path}" placeholder="${v ? 'saved (type to replace)' : 'not set'}" autocomplete="off" ${st.admin ? '' : 'disabled'}></div>`;
+    if (kind === 'model') return `<div class="field"><label for="${id}">${esc(label)}</label><input id="${id}" data-path="${path}" value="${esc(v)}" list="modelList" ${st.admin ? '' : 'disabled'}><datalist id="modelList"></datalist></div><div class="row" style="justify-content:flex-start;margin:-4px 0 12px"><button class="btn" id="aiTest" type="button">Test the AI</button><span class="note" id="aiTestMsg"></span></div>`;
+    return `<div class="field"><label for="${id}">${esc(label)}</label><input id="${id}" data-path="${path}" value="${esc(v)}" ${st.admin ? '' : 'disabled'}></div>`;
+  }).join('')}</div>`).join('') + (st.admin ? '' : '<p class="note">View only: connect with the admin token to change settings.</p>');
+  const loadModels = async () => { try { const r = await api('/api/ai/models?provider=' + encodeURIComponent($('#f_ai_provider').value)); $('#modelList').innerHTML = r.models.map((m) => `<option value="${esc(m)}">`).join(''); } catch {} };
+  $('#f_ai_provider').onchange = loadModels; loadModels();
+  $('#aiTest').onclick = async () => { $('#aiTestMsg').textContent = 'Asking…'; await saveSettings(true); const r = await api('/api/ai/test', 'POST', { provider: $('#f_ai_provider').value, model: $('#f_ai_model').value }).catch((e) => ({ error: e.message })); $('#aiTestMsg').textContent = r.ok ? `Works: ${r.model}` : `Not working: ${r.error}`; };
+}
+async function saveSettings(quiet) {
+  if (!S.settings?.admin) return;
+  const body = { keys: {}, ai: {}, copilot: {} };
+  document.querySelectorAll('[data-path]').forEach((el) => {
+    const [g, k] = el.dataset.path.split('.');
+    if (g === 'keys') { if (el.type === 'password' ? el.value : el.value !== (S.settings.keys[k] || '')) body.keys[k] = el.value; }
+    else body[g][k] = el.value;
+  });
+  try { await api('/api/settings', 'POST', body); if (!quiet) $('#setMsg').textContent = 'Saved. Restart a running bot (Stop, Start) to use new broker keys.'; }
+  catch (e) { $('#setMsg').textContent = e.message; }
+}
+
+function renderAll() { renderTop(); renderHead(); renderPrice(); renderRead(); renderPatterns(); renderBot(); renderMoney(); renderPositions(); renderTrades(); renderCopilot(); }
 
 async function act(fn) { try { await fn(); } catch (e) { alert(e.message); } await refreshStatus(); }
 async function refreshStatus() {
   if (!S.tok) return;
   try { const s = await api('/api/status'); S.status = s.areas; S.admin = s.admin; S.tickets = (await api('/api/tickets')).tickets; renderTop(); renderBot(); } catch {}
+  await refreshAccount();
 }
 let loadSeq = 0;
 async function loadChart() {
@@ -447,7 +594,7 @@ async function loadChart() {
     chart.applyOptions({ timeScale: { timeVisible: c.tf !== '1d', secondsVisible: false } });
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, c.candles.length - 160), to: c.candles.length + 8 });
     $('#loading').style.display = 'none';
-    renderPrice(); renderRead(); renderPatterns(); paint();
+    renderPrice(); renderRead(); renderPatterns(); paint(); drawPositionLines();
   } catch (e) {
     if (seq !== loadSeq) return;
     S.chart = null; candleSeries.setData([]); drawings.setData([], []); markersApi.setMarkers([]);
@@ -464,11 +611,15 @@ async function askAI() {
   S.busy = false; renderRead(); paint();
 }
 
-function openSheet() { $('#tok').value = S.tok; $('#sheet').classList.add('open'); $('#tok').focus(); }
+function openSheet() { $('#tok').value = S.tok; $('#setMsg').textContent = ''; $('#sheet').classList.add('open'); renderSettings(); if (!S.tok) $('#tok').focus(); }
 $('#setBtn').onclick = openSheet;
 $('#closeSheet').onclick = () => $('#sheet').classList.remove('open');
 $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') $('#sheet').classList.remove('open'); };
-$('#saveTok').onclick = async () => { S.tok = $('#tok').value.trim(); try { sessionStorage.setItem('qgt', S.tok); } catch {} $('#sheet').classList.remove('open'); await boot(); };
+$('#saveTok').onclick = async () => {
+  const t = $('#tok').value.trim();
+  if (t !== S.tok) { S.tok = t; try { sessionStorage.setItem('qgt', S.tok); } catch {} $('#sheet').classList.remove('open'); return boot(); }
+  await saveSettings(); await refreshAccount();
+};
 $('#tok').onkeydown = (e) => { if (e.key === 'Enter') $('#saveTok').click(); };
 const killAll = async () => { if (!S.tok) return openSheet(); if (confirm('Stop every new trade in every mode? Open positions keep their stops.')) act(() => api('/api/kill', 'POST', { reason: 'website' })); };
 $('#killBtn').onclick = killAll; $('#killAll').onclick = () => { $('#sheet').classList.remove('open'); killAll(); };
@@ -484,6 +635,7 @@ async function boot() {
 }
 boot();
 setInterval(() => { if (!document.hidden) refreshStatus(); }, 15000);
+window.__qg = S; // for the desktop app's tests
 </script>
 </body>
 </html>

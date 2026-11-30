@@ -12,7 +12,11 @@
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "start": "node bin/quantgent.js run",
-    "mcp": "node bin/quantgent.js mcp"
+    "mcp": "node bin/quantgent.js mcp",
+    "desktop": "node scripts/icon.mjs && electron .",
+    "dist:linux": "node scripts/icon.mjs && electron-builder --linux AppImage",
+    "dist:win": "node scripts/icon.mjs && electron-builder --win nsis portable",
+    "dist:mac": "node scripts/icon.mjs && electron-builder --mac dmg zip"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
@@ -21,5 +25,72 @@
     "lightweight-charts": "^5.3.0",
     "ws": "^8.18.0",
     "zod": "^3.23.8"
-  }
+  },
+  "devDependencies": {
+    "electron": "^37.10.3",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "desktop/main.js",
+  "build": {
+    "appId": "com.wearecyberrock.quantgent",
+    "productName": "Quantgent",
+    "copyright": "Quantgent",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "bin/**",
+      "src/**",
+      "desktop/**",
+      "package.json",
+      "!**/*.test.js",
+      "!test/**",
+      "!research/**",
+      "!docs/**"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "asar": true,
+    "mac": {
+      "category": "public.app-category.finance",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.png"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false,
+      "executableName": "Quantgent"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    },
+    "portable": {
+      "artifactName": "Quantgent-${version}-portable.exe"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Finance",
+      "icon": "build/icon.png",
+      "executableName": "quantgent",
+      "syncDesktopName": true
+    }
+  },
+  "author": "wearecyberrock",
+  "desktopName": "quantgent.desktop"
 }

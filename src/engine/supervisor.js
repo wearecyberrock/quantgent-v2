@@ -15,8 +15,8 @@ import { DerivTrader, DerivFleet } from './deriv.js';
  * through this class, so they all share one set of rules.
  */
 export class Supervisor {
-  constructor({ areas = loadAreas(), store = new Store(), env = process.env, fetch: f = globalThis.fetch, factory = {}, clock = Date.now, ibkrRequest = null } = {}) {
-    Object.assign(this, { areas, store, env, fetch: f, factory, clock, ibkrRequest });
+  constructor({ areas = loadAreas(), store = new Store(), env = process.env, fetch: f = globalThis.fetch, factory = {}, clock = Date.now, ibkrRequest = null, aiDeps = {} } = {}) {
+    Object.assign(this, { areas, store, env, fetch: f, factory, clock, ibkrRequest, aiDeps });
     this.rt = {};
     for (const cfg of Object.values(areas)) this.rt[cfg.id] = { gate: new Gate({ areaId: cfg.id, config: cfg, store, clock }), running: false, last: null, error: null };
   }
@@ -30,7 +30,7 @@ export class Supervisor {
       const bots = cfg.bots?.length ? cfg.bots : [{ symbol: cfg.symbol, strategy: cfg.strategy, granularity: cfg.granularity, contract: cfg.contract }];
       const traders = bots.filter((b) => b.enabled !== false).map((bot) => {
         const client = new DerivClient({ token: e.DERIV_TOKEN, appId: e.DERIV_APP_ID, accountType: live ? 'real' : 'demo', accountId: live ? e.DERIV_REAL_ACCOUNT_ID : e.DERIV_DEMO_ACCOUNT_ID, autoReconnect: true, fetch: this.fetch });
-        const t = new DerivTrader({ config: { ...cfg, ...bot }, gate: rt.gate, store: this.store, client });
+        const t = new DerivTrader({ config: { ...cfg, ...bot }, gate: rt.gate, store: this.store, client, area: cfg, aiDeps: this.aiDeps || {} });
         client.authorizeBuy = t.authorizeBuy;
         return t;
       });
@@ -104,6 +104,46 @@ export class Supervisor {
   }
   status() { return Object.keys(this.rt).map((id) => this.statusOf(id)); }
   tickets() { return this.store.area('jse').tickets || []; }
+
+  /**
+   * The money view for one area: balance, open positions (with entry / stop / target), trade history with
+   * profit and loss, and the numbers that matter (today, total, win rate, average win and loss).
+   */
+  async account(id) {
+    const rt = this.area(id), cfg = this.areas[id], events = this.store.tail(5000);
+    const mode = rt.gate.mode, out = { area: id, mode, currency: cfg.currency, connected: false, balance: null, equity: null, cash: null, positions: [], trades: [], orders: [] };
+    try {
+      if (cfg.kind === 'deriv') {
+        const t = rt.trader?.traders?.find((x) => x.client?.authorized);
+        if (t) { const b = await t.client.balance(); Object.assign(out, { connected: true, balance: b.balance, equity: b.balance, account: b.loginid, currency: b.currency }); }
+        out.positions = (rt.trader?.traders || []).map((x) => x.position).filter(Boolean);
+      } else if (rt.broker) {
+        const a = await rt.broker.account();
+        Object.assign(out, { connected: true, balance: a.cash, equity: a.equity, cash: a.cash, account: a.id, currency: a.currency || cfg.currency });
+        out.positions = (await rt.broker.positions()).map((p) => ({ symbol: p.symbol, side: p.side || 'long', qty: p.qty, entry: p.avgEntry, value: p.marketValue, pnl: p.unrealizedPl ?? null, stopPrice: p.stop ?? null }));
+      }
+    } catch (e) { out.error = e.message; }
+    if (cfg.kind === 'deriv') {
+      const buys = new Map(events.filter((e) => e.type === 'deriv-buy' && e.id).map((e) => [e.id, e]));
+      out.trades = events.filter((e) => e.type === 'deriv-settled').map((s) => {
+        const b = buys.get(s.id) || {};
+        return { id: s.id, opened: b.t || null, closed: s.t, symbol: s.symbol || b.symbol, bot: s.bot, side: b.side || null, stake: b.stake ?? null, multiplier: b.multiplier ?? null, entry: s.entry ?? b.entry ?? null, exit: s.exit ?? null, stopPrice: b.stopPrice ?? null, targetPrice: b.targetPrice ?? null, profit: s.profit, r: s.r ?? null, source: s.source || b.source || 'strategy', reason: b.reason || '', live: !!s.live };
+      }).sort((x, y) => String(y.closed).localeCompare(String(x.closed)));
+    } else {
+      out.orders = events.filter((e) => (e.type === 'order' || e.type === 'stop-hit' || e.type === 'ticket-filled') && (e.area === id || (id === 'jse' && e.type === 'ticket-filled'))).map((e) => ({ time: e.t, symbol: e.symbol, side: e.side || (e.type === 'stop-hit' ? 'sell' : null), qty: e.qty ?? null, price: e.price ?? e.fill?.price ?? null, stopPrice: e.stopPrice ?? null, kind: e.type, status: e.status || null, reason: e.reason || '', live: !!e.live })).sort((x, y) => String(y.time).localeCompare(String(x.time)));
+    }
+    const tr = out.trades.filter((t) => t.live === (mode === 'live'));
+    const wins = tr.filter((t) => t.profit > 0), losses = tr.filter((t) => t.profit <= 0);
+    const sum = (xs) => Math.round(xs.reduce((a, t) => a + t.profit, 0) * 100) / 100;
+    out.stats = {
+      todayPnl: rt.gate.risk.dayPnl, tradesToday: rt.gate.risk.trades,
+      totalPnl: sum(tr), trades: tr.length, winRatePct: tr.length ? Math.round(wins.length / tr.length * 100) : null,
+      avgWin: wins.length ? Math.round(sum(wins) / wins.length * 100) / 100 : null, avgLoss: losses.length ? Math.round(sum(losses) / losses.length * 100) / 100 : null,
+      bestTrade: tr.length ? Math.max(...tr.map((t) => t.profit)) : null, worstTrade: tr.length ? Math.min(...tr.map((t) => t.profit)) : null,
+    };
+    out.trades = out.trades.slice(0, 200); out.orders = out.orders.slice(0, 200);
+    return out;
+  }
   confirmTicket(id, fill) {
     const rt = this.area('jse');
     if (!rt.broker?.confirm) Object.assign(rt, this.build('jse'));

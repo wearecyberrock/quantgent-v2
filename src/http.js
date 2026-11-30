@@ -8,6 +8,10 @@ import { currentSignal } from './signals.js';
 import { sp500Report } from './backtest/monthly.js';
 import { buildChart } from './chart/pipeline.js';
 import { aiRead } from './chart/ai.js';
+import { aiSettings, listModels, askJSON, PROVIDERS } from './ai/providers.js';
+import { scorecard, COPILOT_MODES } from './ai/copilot.js';
+import { keyStatus, setKeys, updateConfig } from './settings.js';
+import { z } from 'zod/v4';
 
 const LWC = fs.readFileSync(new URL('../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js', import.meta.url), 'utf8');
 
@@ -67,7 +71,37 @@ export function createServer(sup, { agentToken = loadToken('agent'), adminToken 
       if (m === 'POST' && (g = /^\/api\/chart\/([a-z_]+)\/ai$/.exec(p))) {
         const b = await body(req);
         const c = await buildChart(sup.areas, g[1], { symbol: b.symbol || undefined, tf: b.tf || undefined });
-        return send(res, 200, await aiRead(c, { force: !!b.force }));
+        return send(res, 200, await aiRead(c, { force: !!b.force, deps: sup.aiDeps }));
+      }
+      if (m === 'GET' && (g = /^\/api\/account\/([a-z_]+)$/.exec(p))) return send(res, 200, await sup.account(g[1]));
+      if (m === 'GET' && p === '/api/copilot') {
+        const d = sup.areas.deriv || {};
+        return send(res, 200, { mode: d.copilot?.mode || 'off', provider: d.copilot?.provider || aiSettings().provider, model: d.copilot?.model || aiSettings().model, modes: COPILOT_MODES,
+          score: scorecard(sup.store.tail(5000), sup.store.area('deriv').shadows || []), recent: sup.store.tail(3000).filter((e) => e.type === 'ai-decision' || e.type === 'ai-error').slice(-20).reverse() });
+      }
+      if (m === 'GET' && p === '/api/settings') return send(res, 200, { ai: aiSettings(), providers: PROVIDERS, copilot: sup.areas.deriv?.copilot || { mode: 'off' }, modes: COPILOT_MODES, keys: keyStatus(), admin: isAdmin });
+      if (m === 'GET' && p === '/api/ai/models') return send(res, 200, { models: await listModels(url.searchParams.get('provider') || aiSettings().provider).catch((e) => { throw new Error(e.message); }) });
+      if (m === 'POST' && p === '/api/settings') {
+        if (!isAdmin) return send(res, 403, { error: 'admin token required to change settings' });
+        const b = await body(req);
+        if (b.keys) setKeys(b.keys);
+        const patch = {};
+        if (b.ai) { if (b.ai.provider && !PROVIDERS.includes(b.ai.provider)) throw new Error('unknown AI provider'); patch.ai = { provider: b.ai.provider, model: b.ai.model ?? '' }; }
+        if (b.copilot) {
+          if (b.copilot.mode && !COPILOT_MODES.includes(b.copilot.mode)) throw new Error('unknown co-pilot mode');
+          const c = { mode: b.copilot.mode, onError: b.copilot.onError === 'skip' ? 'skip' : 'trade', provider: b.copilot.provider || null, model: b.copilot.model || null };
+          patch.areas = { deriv: { copilot: c } };
+          if (sup.areas.deriv) sup.areas.deriv.copilot = Object.assign(sup.areas.deriv.copilot || {}, c); // running bots read this live
+        }
+        if (Object.keys(patch).length) updateConfig(patch);
+        sup.store.audit('settings-changed', { keys: Object.keys(b.keys || {}), ai: !!b.ai, copilot: b.copilot?.mode || null });
+        return send(res, 200, { ok: true, ai: aiSettings(), copilot: sup.areas.deriv?.copilot, keys: keyStatus() });
+      }
+      if (m === 'POST' && p === '/api/ai/test') {
+        if (!isAdmin) return send(res, 403, { error: 'admin token required' });
+        const b = await body(req);
+        try { const r = await askJSON({ system: 'You are a connection test.', user: 'Reply with ok true and the name of the model you are.', schema: z.object({ ok: z.boolean(), model: z.string() }), provider: b.provider, model: b.model, deps: sup.aiDeps }); return send(res, 200, { ok: true, provider: r.provider, model: r.model, said: r.data.model }); }
+        catch (e) { return send(res, 200, { ok: false, error: e.message }); }
       }
       if (m === 'GET' && p === '/api/research/us_market') { if (!spxCache || Date.now() - spxCache.at > 86400_000) spxCache = { at: Date.now(), r: await sp500Report() }; return send(res, 200, spxCache.r); }
       if (m === 'GET' && p === '/api/audit') return send(res, 200, { events: sup.store.tail(Math.min(Number(url.searchParams.get('limit')) || 50, 500)) });
