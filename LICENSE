@@ -1,0 +1,50 @@
+Proprietary License - All Rights Reserved
+
+Copyright (c) 2026 wearecyberrock (https://github.com/wearecyberrock).
+All rights reserved.
+
+This software and everything in this repository (source code, binaries,
+models, prompts, data, documentation, designs and other assets, together
+"the Software") is the confidential and proprietary property of the
+copyright holder.
+
+NO LICENSE IS GRANTED. Except where the copyright holder has given you
+prior written permission, you may not, in whole or in part:
+
+  1. use, run, install or deploy the Software;
+  2. copy, reproduce or mirror the Software;
+  3. modify, adapt, translate or create derivative works of the Software;
+  4. merge the Software into any other software or project;
+  5. publish, distribute, sublicense, sell, rent, lease or lend the
+     Software, or host it or offer it as a service;
+  6. use the Software, or any output of it, to train, fine-tune or
+     evaluate any machine-learning or AI model;
+  7. reverse engineer, decompile or disassemble the Software, except to
+     the extent that applicable law expressly allows it despite this
+     restriction;
+  8. remove or change this notice or any other copyright notice.
+
+Being able to see the Software (for example on GitHub) does not give you
+any right to use it. Forking or viewing it under GitHub's Terms of
+Service gives you no right beyond what those Terms strictly require, and
+no right to use, copy, modify or distribute it outside GitHub.
+
+Any permission must be given in writing by the copyright holder. To ask
+for permission, contact the copyright holder through
+https://github.com/wearecyberrock.
+
+Third-party components included in the Software, and contributions made
+by other people, keep their own copyright and licence terms (see any
+NOTICE, LICENSE or third_party files that come with them). This notice
+does not change those terms.
+
+Any use not expressly permitted in writing is an infringement of the
+copyright holder's rights and may be pursued under applicable law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
