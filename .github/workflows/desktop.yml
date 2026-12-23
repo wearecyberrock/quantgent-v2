@@ -1,5 +1,5 @@
 name: desktop
-# Builds the Quantgent desktop app on Windows, Mac and Linux and publishes a GitHub release.
+# Builds the Quantgent desktop app for Windows and publishes a GitHub release.
 # Publish a release: put the version tag in the RELEASE file (for example v2.0.1) and push to main.
 # Also runs from the Actions tab (Run workflow) and on a pushed v* tag.
 on:
@@ -14,25 +14,28 @@ concurrency:
   group: desktop-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
   build:
+    needs: test
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             script: dist:win
-          - os: macos-latest
-            script: dist:mac
-          - os: ubuntu-latest
-            script: dist:linux
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
-      - if: matrix.os == 'ubuntu-latest'
-        run: npm test
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -66,7 +69,5 @@ jobs:
           body: |
             Quantgent desktop app.
             - Windows: the Setup .exe (installer), the portable .exe, or the -win.zip (unzip, run Quantgent.exe). Not code-signed: Windows may warn (More info -> Run anyway).
-            - Mac: the .dmg for Apple silicon (arm64) or Intel (x64). Not notarized: right-click the app -> Open the first time.
-            - Linux: the .AppImage (chmod +x).
             Starts on demo/paper. See the README for setup. No result is guaranteed.
           files: out/*

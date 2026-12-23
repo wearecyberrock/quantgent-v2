@@ -1,6 +1,6 @@
 {
   "name": "quantgent-v2",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Quantgent V2: a risk-gated trading engine for Deriv, US markets and the Jamaica Stock Exchange, with an MCP server so any agent can run it.",
   "type": "module",
   "bin": {
@@ -83,7 +83,6 @@
         "zip"
       ],
       "icon": "build/icon.png",
-      "signAndEditExecutable": false,
       "executableName": "Quantgent"
     },
     "nsis": {
